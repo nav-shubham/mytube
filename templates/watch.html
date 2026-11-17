@@ -1,0 +1,112 @@
+{% extends "base.html" %}
+
+{% block title %}{{ video.title }} — MyTube{% endblock %}
+
+{% block content %}
+<div class="watch-container">
+  <!-- Left Column: Video Player & Meta -->
+  <div class="player-section">
+    <div class="video-player-frame" id="playerFrame">
+      {% if video.embeddable %}
+        <div id="youtubePlayer"></div>
+      {% else %}
+        <div class="non-embeddable-banner">
+          <svg viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-2h2v2zm0-4h-2V7h2v6z"/></svg>
+          <h2 style="font-size: 1.2rem; margin-bottom: 8px;">Embedding Disabled for this Video</h2>
+          <p style="color: var(--text-secondary); max-width: 480px; margin-bottom: 20px;">
+            The creator of this video has disabled playback in third-party embedded players. You can still watch it directly on YouTube.
+          </p>
+          <a href="https://www.youtube.com/watch?v={{ video.id }}" target="_blank" rel="noopener noreferrer" class="btn-pill btn-primary" style="font-size: 0.95rem; padding: 10px 22px;">
+            Open on YouTube &nearr;
+          </a>
+        </div>
+      {% endif %}
+    </div>
+
+    <!-- Title -->
+    <h1 class="watch-title">{{ video.title }}</h1>
+
+    <!-- Channel & Action Buttons Bar -->
+    <div class="watch-actions-bar">
+      <div class="watch-channel-info">
+        <a href="/?channel={{ video.channel_id }}">
+          {% if video.channel_thumbnail %}
+            <img class="watch-channel-avatar" src="{{ video.channel_thumbnail }}" alt="{{ video.channel_title }}">
+          {% else %}
+            <div class="watch-channel-avatar" style="background: #444;"></div>
+          {% endif %}
+        </a>
+        <div>
+          <a href="/?channel={{ video.channel_id }}" class="watch-channel-name">{{ video.channel_title }}</a>
+          <div class="watch-channel-sub">
+            {% if video.channel_handle %}{{ video.channel_handle }} &bull; {% endif %}
+            <span id="videoPublishDate"></span>
+          </div>
+        </div>
+      </div>
+
+      <div class="watch-buttons">
+        <button class="btn-pill" id="watchLaterToggleBtn">
+          <svg style="width: 16px; height: 16px; fill: currentColor;" viewBox="0 0 24 24">
+            <path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10 10-4.5 10-10S17.5 2 12 2zm4.2 14.2L11 13V7h1.5v5.2l4.5 2.7-.8 1.3z"/>
+          </svg>
+          <span id="watchLaterText">Watch Later</span>
+        </button>
+
+        <button class="btn-pill" id="watchedToggleBtn">
+          <svg style="width: 16px; height: 16px; fill: currentColor;" viewBox="0 0 24 24">
+            <path d="M9 16.2L4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4L9 16.2z"/>
+          </svg>
+          <span id="watchedText">Mark Watched</span>
+        </button>
+
+        <a href="https://www.youtube.com/watch?v={{ video.id }}" target="_blank" rel="noopener noreferrer" class="btn-pill" title="View on YouTube">
+          <svg style="width: 16px; height: 16px; fill: currentColor;" viewBox="0 0 24 24">
+            <path d="M19 19H5V5h7V3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14c1.1 0 2-.9 2-2v-7h-2v7zM14 3v2h3.59l-9.83 9.83 1.41 1.41L19 6.41V10h2V3h-7z"/>
+          </svg>
+          <span>YouTube</span>
+        </a>
+      </div>
+    </div>
+
+    <!-- Description Box -->
+    <div class="watch-description-box" id="descriptionBox">
+      <div class="description-header">
+        <span id="descDateFull"></span>
+      </div>
+      <div class="description-content collapsed" id="descriptionContent">
+        <!-- Rendered with clickable URLs by JS -->
+      </div>
+      <div class="description-toggle" id="descriptionToggleBtn">Show more</div>
+    </div>
+  </div>
+
+  <!-- Right Column: My Channels Only Recommendations -->
+  <aside class="watch-recommendations">
+    <!-- More from this channel -->
+    <div class="rec-section" id="recSameChannelSection">
+      <h3 class="rec-section-title">More from {{ video.channel_title }}</h3>
+      <div id="recSameChannelList">
+        <p style="color: var(--text-muted); font-size: 0.85rem;">Loading videos...</p>
+      </div>
+    </div>
+
+    <!-- Latest from my other channels -->
+    <div class="rec-section" id="recOtherChannelsSection">
+      <h3 class="rec-section-title">Latest from your channels</h3>
+      <div id="recOtherChannelsList">
+        <p style="color: var(--text-muted); font-size: 0.85rem;">Loading videos...</p>
+      </div>
+    </div>
+  </aside>
+</div>
+
+<!-- Embedded video data for client script -->
+<script id="videoData" type="application/json">
+  {{ video | tojson | safe }}
+</script>
+{% endblock %}
+
+{% block scripts %}
+<script src="/static/js/watch.js"></script>
+{% endblock %}

@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+
+{% block title %}MyTube — Home{% endblock %}
+
+{% block content %}
+<!-- Sidebar -->
+<aside class="app-sidebar" id="mainSidebar">
+  <div class="nav-section">
+    <div class="nav-item active" id="navAllVideos" data-filter="all">
+      <svg viewBox="0 0 24 24"><path d="M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z"/></svg>
+      <span class="nav-item-title">All Videos</span>
+    </div>
+    <div class="nav-item" id="navWatchLater" data-filter="watch_later">
+      <svg viewBox="0 0 24 24"><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10 10-4.5 10-10S17.5 2 12 2zm4.2 14.2L11 13V7h1.5v5.2l4.5 2.7-.8 1.3z"/></svg>
+      <span class="nav-item-title">Watch Later</span>
+      <span class="nav-badge" id="watchLaterBadge" style="display: none;">0</span>
+    </div>
+  </div>
+
+  <!-- Channel Groups Section (populated dynamically) -->
+  <div id="channelGroupsContainer"></div>
+
+  <div class="nav-section">
+    <a href="/channels" class="nav-item">
+      <svg viewBox="0 0 24 24"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg>
+      <span class="nav-item-title">Manage Channels</span>
+    </a>
+  </div>
+</aside>
+
+<!-- Main Feed Content Area -->
+<section class="app-content">
+  <!-- Filters Bar -->
+  <div class="filter-bar">
+    <div class="filter-group" id="dateRangeFilters">
+      <button class="chip-btn active" data-range="all">All Time</button>
+      <button class="chip-btn" data-range="today">Today</button>
+      <button class="chip-btn" data-range="week">This Week</button>
+      <button class="chip-btn" data-range="month">This Month</button>
+    </div>
+
+    <div class="filter-group">
+      <label class="toggle-label" title="Show only videos you haven't watched yet">
+        <input type="checkbox" id="unwatchedToggle">
+        <span>Unwatched only</span>
+      </label>
+
+      <label class="toggle-label" title="Show YouTube Shorts (duration &le; 60s)">
+        <input type="checkbox" id="shortsToggle">
+        <span>Show Shorts</span>
+      </label>
+
+      <div class="sync-indicator" id="syncStatusIndicator">
+        <span id="syncStatusText">Ready</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Active Filter / Channel Title Header -->
+  <div id="activeFilterHeading" style="margin-bottom: 16px; display: none;">
+    <h2 id="activeFilterTitle" style="font-size: 1.15rem; font-weight: 600; display: inline-flex; align-items: center; gap: 8px;"></h2>
+    <button class="btn-pill" id="clearFilterBtn" style="font-size: 0.75rem; padding: 2px 8px; margin-left: 8px;">Clear filter &times;</button>
+  </div>
+
+  <!-- Video Grid -->
+  <div class="video-grid" id="videoGrid">
+    <!-- Populated by JavaScript -->
+  </div>
+
+  <!-- Load More / Spinner -->
+  <div class="load-more-container" id="loadMoreContainer" style="display: none;">
+    <button class="btn-pill" id="loadMoreBtn">Load more videos</button>
+  </div>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script src="/static/js/app.js"></script>
+{% endblock %}

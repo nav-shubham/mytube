@@ -1,0 +1,110 @@
+{% extends "base.html" %}
+
+{% block title %}Manage Channels — MyTube{% endblock %}
+
+{% block content %}
+<div class="channels-container">
+  <div class="channels-header">
+    <div>
+      <h1 style="font-size: 1.5rem; font-weight: 700; margin-bottom: 4px;">Manage Channels</h1>
+      <p style="color: var(--text-secondary); font-size: 0.9rem;">
+        Add YouTube channels by URL, handle, or channel ID. Your personal feed only includes these channels.
+      </p>
+    </div>
+    <a href="/" class="btn-pill">&larr; Back to Feed</a>
+  </div>
+
+  <!-- Add Channel Box -->
+  <div class="card-box">
+    <h2 style="font-size: 1.1rem; font-weight: 600;">Add New Channel</h2>
+    <form id="addChannelForm">
+      <div class="form-row">
+        <input 
+          type="text" 
+          id="channelInput" 
+          class="form-input form-input-lg" 
+          placeholder="youtube.com/@mkbhd, @veritasium, or channel URL" 
+          required
+        >
+        <input 
+          type="text" 
+          id="groupInput" 
+          class="form-input" 
+          style="width: 160px;" 
+          placeholder="Group (e.g. Tech)" 
+          value="General"
+        >
+        <input 
+          type="number" 
+          id="maxVideosInput" 
+          class="form-input" 
+          style="width: 120px;" 
+          placeholder="Max Videos" 
+          value="200" 
+          min="10" 
+          max="5000"
+          title="Initial number of videos to fetch"
+        >
+        <button type="submit" id="addChannelBtn" class="btn-pill btn-primary" style="padding: 8px 20px;">
+          + Add Channel
+        </button>
+      </div>
+      <div id="addChannelStatus" style="margin-top: 10px; font-size: 0.88rem; display: none;"></div>
+    </form>
+  </div>
+
+  <!-- Existing Channels List -->
+  <div class="card-box" style="padding: 0; overflow-x: auto;">
+    <div style="padding: 16px 20px; border-bottom: 1px solid var(--border-color); display: flex; justify-content: space-between; align-items: center;">
+      <h2 style="font-size: 1.1rem; font-weight: 600;">My Channels (<span id="channelCount">0</span>)</h2>
+      <button class="btn-pill" id="syncAllChannelsBtn">Sync All Channels</button>
+    </div>
+
+    <table class="channel-table">
+      <thead>
+        <tr>
+          <th>Channel</th>
+          <th>Group</th>
+          <th>Max Videos</th>
+          <th>Stored Videos</th>
+          <th>Last Synced</th>
+          <th style="text-align: right;">Actions</th>
+        </tr>
+      </thead>
+      <tbody id="channelsTableBody">
+        <tr>
+          <td colspan="6" style="text-align: center; color: var(--text-muted); padding: 40px;">Loading channels...</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- Edit Channel Modal -->
+<div id="editChannelModal" style="display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.6); z-index: 200; align-items: center; justify-content: center;">
+  <div class="card-box" style="width: 420px; max-width: 90vw; background: var(--bg-surface);">
+    <h3 style="margin-bottom: 16px; font-size: 1.15rem;">Edit Channel Settings</h3>
+    <input type="hidden" id="editChannelId">
+    <div style="margin-bottom: 12px;">
+      <label style="display:block; font-size: 0.82rem; color: var(--text-secondary); margin-bottom: 4px;">Channel</label>
+      <div id="editChannelTitle" style="font-weight: 600; font-size: 0.95rem;"></div>
+    </div>
+    <div style="margin-bottom: 12px;">
+      <label style="display:block; font-size: 0.82rem; color: var(--text-secondary); margin-bottom: 4px;">Group Name</label>
+      <input type="text" id="editGroupName" class="form-input" style="width: 100%;">
+    </div>
+    <div style="margin-bottom: 20px;">
+      <label style="display:block; font-size: 0.82rem; color: var(--text-secondary); margin-bottom: 4px;">Max Videos</label>
+      <input type="number" id="editMaxVideos" class="form-input" style="width: 100%;" min="10" max="5000">
+    </div>
+    <div style="display: flex; justify-content: flex-end; gap: 8px;">
+      <button class="btn-pill" id="cancelEditBtn">Cancel</button>
+      <button class="btn-pill btn-primary" id="saveEditBtn">Save Changes</button>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="/static/js/channels.js"></script>
+{% endblock %}
