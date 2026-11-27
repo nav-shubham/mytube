@@ -29,27 +29,34 @@
     </div>
 
     <div class="header-center">
-      <form id="globalSearchForm" action="/" method="GET" class="search-box">
-        <input type="text" id="globalSearchInput" name="q" placeholder="Search my channels' videos..." autocomplete="off">
-        <button type="submit" title="Search">
-          <svg viewBox="0 0 24 24"><path d="M15.5 14h-.79l-.28-.27A6.471 6.471 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>
-        </button>
-      </form>
+      <div class="search-box-wrapper" style="position: relative; width: 100%; max-width: 640px;">
+        <form id="globalSearchForm" action="/" method="GET" class="search-box">
+          <input type="text" id="globalSearchInput" name="q" placeholder="Search my videos, playlists, & channels..." autocomplete="off">
+          <button type="submit" title="Search">
+            <svg viewBox="0 0 24 24"><path d="M15.5 14h-.79l-.28-.27A6.471 6.471 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>
+          </button>
+        </form>
+        <div id="searchSuggestionsBox" class="search-suggestions-dropdown" style="display: none;"></div>
+      </div>
     </div>
 
     <div class="header-right">
-      <button class="btn-pill" id="headerSyncBtn" title="Sync all channels">
+      <button class="btn-icon" id="headerQuickAddBtn" title="Add Video, Playlist, or Channel">
+        <svg viewBox="0 0 24 24"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg>
+      </button>
+
+      <button class="btn-pill" id="headerSyncBtn" title="Sync all channels & playlists">
         <svg class="sync-icon" style="width: 16px; height: 16px; fill: currentColor;" viewBox="0 0 24 24">
           <path d="M12 4V1L8 5l4 4V6c3.31 0 6 2.69 6 6 0 1.01-.25 1.97-.7 2.8l1.46 1.46A7.93 7.93 0 0 0 20 12c0-4.42-3.58-8-8-8zm0 14c-3.31 0-6-2.69-6-6 0-1.01.25-1.97.7-2.8L5.24 7.74A7.93 7.93 0 0 0 4 12c0 4.42 3.58 8 8 8v3l4-4-4-4v3z"/>
         </svg>
         <span id="headerSyncText">Sync</span>
       </button>
 
-      <a href="/channels" class="btn-pill" title="Manage Channels">
+      <a href="/channels" class="btn-pill" title="Manage Channels, Playlists & Saved Videos">
         <svg style="width: 16px; height: 16px; fill: currentColor;" viewBox="0 0 24 24">
           <path d="M19.43 12.98c.04-.32.07-.64.07-.98s-.03-.66-.07-.98l2.11-1.65c.19-.15.24-.42.12-.64l-2-3.46c-.12-.22-.39-.3-.61-.22l-2.49 1c-.52-.4-1.08-.73-1.69-.98l-.38-2.65A.488.488 0 0 0 14 2h-4c-.25 0-.46.18-.49.42l-.38 2.65c-.61.25-1.17.59-1.69.98l-2.49-1c-.23-.09-.49 0-.61.22l-2 3.46c-.13.22-.07.49.12.64l2.11 1.65c-.04.32-.07.65-.07.98s.03.66.07.98l-2.11 1.65c-.19.15-.24.42-.12.64l2 3.46c.12.22.39.3.61.22l2.49-1c.52.4 1.08.73 1.69.98l.38 2.65c.03.24.24.42.49.42h4c.25 0 .46-.18.49-.42l.38-2.65c.61-.25 1.17-.59 1.69-.98l2.49 1c.23.09.49 0 .61-.22l2-3.46c.12-.22.07-.49-.12-.64l-2.11-1.65zM12 15.5c-1.93 0-3.5-1.57-3.5-3.5s1.57-3.5 3.5-3.5 3.5 1.57 3.5 3.5-1.57 3.5-3.5 3.5z"/>
         </svg>
-        <span>Channels</span>
+        <span>Manage</span>
       </a>
 
       <button class="btn-icon" id="themeToggleBtn" title="Toggle Dark/Light Mode">
@@ -65,13 +72,78 @@
     <button class="btn-icon" onclick="document.getElementById('globalBanner').style.display='none'" style="width:24px;height:24px;">&times;</button>
   </div>
 
+  <!-- Global Backfill Status Banner -->
+  <div id="backfillBanner" class="backfill-banner" style="display: none;">
+    <div class="backfill-banner-content">
+      <span class="backfill-pulse-dot" id="backfillPulseDot"></span>
+      <span id="backfillBannerText">Backfill running...</span>
+    </div>
+    <div class="backfill-banner-actions">
+      <button class="btn-pill btn-sm" id="backfillPauseResumeBtn">Pause</button>
+      <button class="btn-icon" id="backfillDismissBtn" title="Dismiss banner" style="width:24px;height:24px;font-size:16px;">&times;</button>
+    </div>
+  </div>
+
   {% if not has_api_key %}
   <div class="alert-banner error">
     <div>
-      <strong>YouTube API key missing:</strong> Set <code>YOUTUBE_API_KEY</code> in your <code>.env</code> file to enable syncing new channels and videos. Existing cached data will continue to work.
+      <strong>YouTube API key missing:</strong> Set <code>YOUTUBE_API_KEY</code> in your <code>.env</code> file to enable syncing new channels, playlists, and videos. Existing cached data will continue to work.
     </div>
   </div>
   {% endif %}
+
+  <!-- Quick Add Modal -->
+  <div id="quickAddModal" class="modal-backdrop" style="display: none;">
+    <div class="modal-box">
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px;">
+        <h3 style="font-size: 1.15rem; font-weight: 600;">Add to MyTube</h3>
+        <button class="btn-icon" id="quickAddCloseBtn">&times;</button>
+      </div>
+      <p style="font-size: 0.85rem; color: var(--text-secondary); margin-bottom: 14px;">
+        Paste any YouTube link (video, playlist, or channel). Smart paste will auto-detect the content type.
+      </p>
+
+      <form id="quickAddForm">
+        <div style="margin-bottom: 12px;">
+          <input 
+            type="text" 
+            id="quickAddInput" 
+            class="form-input" 
+            style="width: 100%; font-size: 0.95rem; padding: 10px 12px;" 
+            placeholder="https://www.youtube.com/watch?v=... or playlist or @channel" 
+            required
+          >
+        </div>
+        <div style="margin-bottom: 14px;">
+          <input 
+            type="text" 
+            id="quickAddGroup" 
+            class="form-input" 
+            style="width: 100%; font-size: 0.85rem;" 
+            placeholder="Optional group name (e.g. Tech, Music, Science)"
+          >
+        </div>
+
+        <!-- Ambiguous Prompt (if watch link has both v= and list=) -->
+        <div id="quickAddAmbiguousBox" style="display: none; background: var(--bg-surface-hover); padding: 12px; border-radius: var(--radius-sm); margin-bottom: 14px;">
+          <p style="font-size: 0.85rem; font-weight: 600; margin-bottom: 8px; color: var(--text-primary);">
+            This link contains both a video and a playlist. Which would you like to add?
+          </p>
+          <div style="display: flex; gap: 8px;">
+            <button type="button" class="btn-pill" id="quickAddVideoOnlyBtn">Add Video Only</button>
+            <button type="button" class="btn-pill btn-primary" id="quickAddPlaylistOnlyBtn">Add Full Playlist</button>
+          </div>
+        </div>
+
+        <div id="quickAddStatus" style="font-size: 0.85rem; margin-bottom: 12px; display: none;"></div>
+
+        <div style="display: flex; justify-content: flex-end; gap: 8px;">
+          <button type="button" class="btn-pill" id="quickAddCancelBtn">Cancel</button>
+          <button type="submit" class="btn-pill btn-primary" id="quickAddSubmitBtn">Add Link</button>
+        </div>
+      </form>
+    </div>
+  </div>
 
   <!-- Main Body Content -->
   <main class="app-container">
@@ -167,14 +239,185 @@
           if (status.quota_exceeded) {
             showBanner("<strong>YouTube API Quota Exceeded:</strong> Serving cached data until daily quota resets.", "error");
           }
-          // Custom event for index/channels pages to hook into
           window.dispatchEvent(new CustomEvent("sync-status-update", { detail: status }));
         }
       } catch (e) {
-        // network error / app offline
+        // offline
       }
     }
     setInterval(pollSyncStatus, 5000);
+
+    // Global Backfill Banner Controls & Polling
+    const backfillBanner = document.getElementById("backfillBanner");
+    const backfillPulseDot = document.getElementById("backfillPulseDot");
+    const backfillBannerText = document.getElementById("backfillBannerText");
+    const backfillPauseResumeBtn = document.getElementById("backfillPauseResumeBtn");
+    const backfillDismissBtn = document.getElementById("backfillDismissBtn");
+
+    let backfillDismissed = false;
+    if (backfillDismissBtn && backfillBanner) {
+      backfillDismissBtn.addEventListener("click", () => {
+        backfillDismissed = true;
+        backfillBanner.style.display = "none";
+      });
+    }
+
+    if (backfillPauseResumeBtn) {
+      backfillPauseResumeBtn.addEventListener("click", async () => {
+        const action = backfillPauseResumeBtn.dataset.action === "resume" ? "resume" : "pause";
+        try {
+          backfillPauseResumeBtn.disabled = true;
+          const res = await fetch(`/api/backfill/${action}`, { method: "POST" });
+          if (res.ok) {
+            pollBackfillStatus();
+          }
+        } catch (e) {
+          console.error("Backfill toggle failed:", e);
+        } finally {
+          backfillPauseResumeBtn.disabled = false;
+        }
+      });
+    }
+
+    async function pollBackfillStatus() {
+      if (!backfillBanner || backfillDismissed) return;
+      try {
+        const res = await fetch("/api/backfill/status");
+        if (!res.ok) return;
+        const b = await res.json();
+        if (!b.enabled) {
+          backfillBanner.style.display = "none";
+          return;
+        }
+
+        const summary = b.summary || {};
+        const totalItems = summary.total_items || 0;
+        const doneItems = summary.done_items || 0;
+        const quotaUsed = b.quota_used_today || 0;
+        const quotaLimit = b.quota_limit || 6000;
+        const nextBatchIn = b.seconds_to_next_batch || 0;
+
+        if (totalItems > 0 && doneItems === totalItems) {
+          backfillBanner.style.display = "none";
+          return;
+        }
+
+        backfillBanner.style.display = "flex";
+
+        if (b.status === "paused_quota" || b.quota_exceeded || quotaUsed >= quotaLimit) {
+          backfillPulseDot.className = "backfill-pulse-dot paused-quota";
+          backfillBannerText.innerHTML = `<strong>Backfill paused:</strong> Daily quota reached (${quotaUsed.toLocaleString()} / ${quotaLimit.toLocaleString()} units) · Resumes at midnight PT`;
+          backfillPauseResumeBtn.style.display = "none";
+        } else if (b.is_paused) {
+          backfillPulseDot.className = "backfill-pulse-dot paused";
+          backfillBannerText.innerHTML = `Backfill paused by user · Quota used today: ${quotaUsed.toLocaleString()} / ${quotaLimit.toLocaleString()} units`;
+          backfillPauseResumeBtn.style.display = "inline-block";
+          backfillPauseResumeBtn.textContent = "Resume backfill";
+          backfillPauseResumeBtn.dataset.action = "resume";
+        } else {
+          backfillPulseDot.className = "backfill-pulse-dot running";
+          let nextMsg = nextBatchIn > 0 ? ` · Next batch in ${nextBatchIn}s` : (b.current_item ? ` · Working on ${b.current_item}` : "");
+          backfillBannerText.innerHTML = `Backfill running: ${doneItems} of ${totalItems} complete · Quota used today: ${quotaUsed.toLocaleString()} / ${quotaLimit.toLocaleString()}${nextMsg}`;
+          backfillPauseResumeBtn.style.display = "inline-block";
+          backfillPauseResumeBtn.textContent = "Pause backfill";
+          backfillPauseResumeBtn.dataset.action = "pause";
+        }
+      } catch (e) {
+        // offline
+      }
+    }
+    pollBackfillStatus();
+    setInterval(pollBackfillStatus, 5000);
+
+    // Quick Add Modal Logic
+    const headerQuickAddBtn = document.getElementById("headerQuickAddBtn");
+    const quickAddModal = document.getElementById("quickAddModal");
+    const quickAddCloseBtn = document.getElementById("quickAddCloseBtn");
+    const quickAddCancelBtn = document.getElementById("quickAddCancelBtn");
+    const quickAddForm = document.getElementById("quickAddForm");
+    const quickAddInput = document.getElementById("quickAddInput");
+    const quickAddGroup = document.getElementById("quickAddGroup");
+    const quickAddSubmitBtn = document.getElementById("quickAddSubmitBtn");
+    const quickAddStatus = document.getElementById("quickAddStatus");
+    const quickAddAmbiguousBox = document.getElementById("quickAddAmbiguousBox");
+    const quickAddVideoOnlyBtn = document.getElementById("quickAddVideoOnlyBtn");
+    const quickAddPlaylistOnlyBtn = document.getElementById("quickAddPlaylistOnlyBtn");
+
+    if (headerQuickAddBtn && quickAddModal) {
+      headerQuickAddBtn.addEventListener("click", () => {
+        quickAddModal.style.display = "flex";
+        quickAddInput.value = "";
+        quickAddStatus.style.display = "none";
+        quickAddAmbiguousBox.style.display = "none";
+        quickAddInput.focus();
+      });
+
+      const closeQuickAdd = () => { quickAddModal.style.display = "none"; };
+      quickAddCloseBtn.addEventListener("click", closeQuickAdd);
+      quickAddCancelBtn.addEventListener("click", closeQuickAdd);
+
+      async function submitSmartAdd(targetType = null) {
+        const val = quickAddInput.value.trim();
+        if (!val) return;
+
+        quickAddSubmitBtn.disabled = true;
+        quickAddSubmitBtn.textContent = "Adding...";
+        quickAddStatus.style.display = "block";
+        quickAddStatus.style.color = "var(--text-secondary)";
+        quickAddStatus.textContent = "Resolving link on YouTube...";
+
+        try {
+          const res = await fetch("/api/add", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              input: val,
+              group_name: quickAddGroup.value.trim(),
+              target_type: targetType
+            })
+          });
+          const data = await res.json();
+
+          if (data.ambiguous) {
+            quickAddAmbiguousBox.style.display = "block";
+            quickAddStatus.style.display = "none";
+            quickAddSubmitBtn.style.display = "none";
+            return;
+          }
+
+          if (res.ok) {
+            quickAddStatus.style.color = "var(--accent-green)";
+            quickAddStatus.textContent = data.message || "Added successfully!";
+            setTimeout(() => {
+              closeQuickAdd();
+              window.location.reload();
+            }, 1200);
+          } else {
+            quickAddStatus.style.color = "var(--accent-red)";
+            quickAddStatus.textContent = data.error || "Failed to add.";
+          }
+        } catch (err) {
+          quickAddStatus.style.color = "var(--accent-red)";
+          quickAddStatus.textContent = "Error: " + err.message;
+        } finally {
+          quickAddSubmitBtn.disabled = false;
+          quickAddSubmitBtn.textContent = "Add Link";
+        }
+      }
+
+      quickAddForm.addEventListener("submit", (e) => {
+        e.preventDefault();
+        submitSmartAdd();
+      });
+
+      quickAddVideoOnlyBtn.addEventListener("click", () => {
+        submitSmartAdd("video");
+      });
+
+      quickAddPlaylistOnlyBtn.addEventListener("click", () => {
+        submitSmartAdd("playlist");
+      });
+    }
   </script>
   {% block scripts %}{% endblock %}
 </body>

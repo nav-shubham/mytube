@@ -1,105 +1,248 @@
 {% extends "base.html" %}
 
-{% block title %}Manage Channels — MyTube{% endblock %}
+{% block title %}Manage Content — MyTube{% endblock %}
 
 {% block content %}
 <div class="channels-container">
   <div class="channels-header">
     <div>
-      <h1 style="font-size: 1.5rem; font-weight: 700; margin-bottom: 4px;">Manage Channels</h1>
+      <h1 style="font-size: 1.5rem; font-weight: 700; margin-bottom: 4px;">Manage Content</h1>
       <p style="color: var(--text-secondary); font-size: 0.9rem;">
-        Add YouTube channels by URL, handle, or channel ID. Your personal feed only includes these channels.
+        Add and manage channels, playlists, or individual saved videos. Your personal feed only includes content you explicitly add.
       </p>
     </div>
     <a href="/" class="btn-pill">&larr; Back to Feed</a>
   </div>
 
-  <!-- Add Channel Box -->
+  <!-- Smart Add Content Box -->
   <div class="card-box">
-    <h2 style="font-size: 1.1rem; font-weight: 600;">Add New Channel</h2>
-    <form id="addChannelForm">
+    <h2 style="font-size: 1.1rem; font-weight: 600;">Smart Add Link</h2>
+    <p style="font-size: 0.85rem; color: var(--text-secondary); margin-top: 2px;">
+      Paste any YouTube URL or identifier. Auto-detects whether it's a channel, a playlist, or a single video.
+    </p>
+
+    <form id="smartAddForm">
       <div class="form-row">
         <input 
           type="text" 
-          id="channelInput" 
+          id="smartAddInput" 
           class="form-input form-input-lg" 
-          placeholder="youtube.com/@mkbhd, @veritasium, or channel URL" 
+          placeholder="youtube.com/watch?v=..., youtube.com/playlist?list=PL..., or @channel" 
           required
         >
         <input 
           type="text" 
-          id="groupInput" 
+          id="smartAddGroup" 
           class="form-input" 
           style="width: 160px;" 
           placeholder="Group (e.g. Tech)" 
-          value="General"
         >
-        <input 
-          type="number" 
-          id="maxVideosInput" 
-          class="form-input" 
-          style="width: 120px;" 
-          placeholder="Max Videos" 
-          value="200" 
-          min="10" 
-          max="5000"
-          title="Initial number of videos to fetch"
-        >
-        <button type="submit" id="addChannelBtn" class="btn-pill btn-primary" style="padding: 8px 20px;">
-          + Add Channel
+        <button type="submit" id="smartAddBtn" class="btn-pill btn-primary" style="padding: 8px 20px;">
+          + Add Link
         </button>
       </div>
-      <div id="addChannelStatus" style="margin-top: 10px; font-size: 0.88rem; display: none;"></div>
+
+      <!-- Ambiguous Prompt for watch URL with both v= and list= -->
+      <div id="manageAmbiguousBox" style="display: none; background: var(--bg-surface-hover); padding: 12px; border-radius: var(--radius-sm); margin-top: 12px;">
+        <p style="font-size: 0.88rem; font-weight: 600; margin-bottom: 8px; color: var(--text-primary);">
+          This link contains both an individual video and a playlist. Which would you like to add?
+        </p>
+        <div style="display: flex; gap: 8px;">
+          <button type="button" class="btn-pill" id="manageAddVideoOnlyBtn">Add Video Only</button>
+          <button type="button" class="btn-pill btn-primary" id="manageAddPlaylistOnlyBtn">Add Full Playlist</button>
+        </div>
+      </div>
+
+      <div id="smartAddStatus" style="margin-top: 10px; font-size: 0.88rem; display: none;"></div>
     </form>
   </div>
 
-  <!-- Existing Channels List -->
-  <div class="card-box" style="padding: 0; overflow-x: auto;">
-    <div style="padding: 16px 20px; border-bottom: 1px solid var(--border-color); display: flex; justify-content: space-between; align-items: center;">
-      <h2 style="font-size: 1.1rem; font-weight: 600;">My Channels (<span id="channelCount">0</span>)</h2>
-      <button class="btn-pill" id="syncAllChannelsBtn">Sync All Channels</button>
+  <!-- Content Management Tabs Navigation -->
+  <div class="tabs-nav">
+    <button class="tab-btn active" data-tab="channelsTab">Channels (<span id="channelTabCount">0</span>)</button>
+    <button class="tab-btn" data-tab="playlistsTab">Playlists (<span id="playlistTabCount">0</span>)</button>
+    <button class="tab-btn" data-tab="savedVideosTab">Saved Videos (<span id="savedTabCount">0</span>)</button>
+    <button class="tab-btn" data-tab="synonymsTab">Synonyms (<span id="synonymsTabCount">0</span>)</button>
+  </div>
+
+  <!-- TAB 1: Channels -->
+  <div id="channelsTab" class="tab-content active">
+    <div class="card-box" style="padding: 0; overflow-x: auto;">
+      <div style="padding: 16px 20px; border-bottom: 1px solid var(--border-color); display: flex; justify-content: space-between; align-items: center;">
+        <h3 style="font-size: 1rem; font-weight: 600;">My Channels</h3>
+        <button class="btn-pill" id="syncAllChannelsBtn">Sync All Channels</button>
+      </div>
+
+      <table class="channel-table">
+        <thead>
+          <tr>
+            <th>Channel</th>
+            <th>Group</th>
+            <th>Backfill Progress</th>
+            <th>Stored Videos</th>
+            <th>Last Synced</th>
+            <th style="text-align: right;">Actions</th>
+          </tr>
+        </thead>
+        <tbody id="channelsTableBody">
+          <tr>
+            <td colspan="6" style="text-align: center; color: var(--text-muted); padding: 40px;">Loading channels...</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- TAB 2: Playlists -->
+  <div id="playlistsTab" class="tab-content" style="display: none;">
+    <div class="card-box" style="padding: 0; overflow-x: auto;">
+      <div style="padding: 16px 20px; border-bottom: 1px solid var(--border-color); display: flex; justify-content: space-between; align-items: center;">
+        <h3 style="font-size: 1rem; font-weight: 600;">My Playlists</h3>
+        <span style="font-size: 0.85rem; color: var(--text-secondary);">Videos are imported without subscribing to the whole channel</span>
+      </div>
+
+      <table class="channel-table">
+        <thead>
+          <tr>
+            <th>Playlist</th>
+            <th>Channel</th>
+            <th>Group</th>
+            <th>Backfill Progress</th>
+            <th>Stored Videos</th>
+            <th>Last Synced</th>
+            <th style="text-align: right;">Actions</th>
+          </tr>
+        </thead>
+        <tbody id="playlistsTableBody">
+          <tr>
+            <td colspan="7" style="text-align: center; color: var(--text-muted); padding: 40px;">Loading playlists...</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- TAB 3: Saved Videos -->
+  <div id="savedVideosTab" class="tab-content" style="display: none;">
+    <div class="card-box" style="padding: 0; overflow-x: auto;">
+      <div style="padding: 16px 20px; border-bottom: 1px solid var(--border-color); display: flex; justify-content: space-between; align-items: center;">
+        <h3 style="font-size: 1rem; font-weight: 600;">Saved Single Videos</h3>
+        <span style="font-size: 0.85rem; color: var(--text-secondary);">Individual videos added by link (Shorts allowed)</span>
+      </div>
+
+      <table class="channel-table">
+        <thead>
+          <tr>
+            <th>Video</th>
+            <th>Channel</th>
+            <th>Group</th>
+            <th>Duration</th>
+            <th>Added At</th>
+            <th style="text-align: right;">Actions</th>
+          </tr>
+        </thead>
+        <tbody id="savedVideosTableBody">
+          <tr>
+            <td colspan="6" style="text-align: center; color: var(--text-muted); padding: 40px;">Loading saved videos...</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- TAB 4: Synonyms -->
+  <div id="synonymsTab" class="tab-content" style="display: none;">
+    <div class="card-box" style="margin-bottom: 20px;">
+      <h3 style="font-size: 1rem; font-weight: 600; margin-bottom: 6px;">Add Custom Synonym / Alias</h3>
+      <p style="font-size: 0.85rem; color: var(--text-secondary); margin-bottom: 12px;">
+        Define search equivalences for your study and domain terms (e.g., "ITR" = "income tax return", "kar" = "tax", "Ind AS" = "IndAS"). Searching either term matches both.
+      </p>
+      <form id="addSynonymForm">
+        <div class="form-row">
+          <input 
+            type="text" 
+            id="synonymTermInput" 
+            class="form-input" 
+            placeholder="Term (e.g. ITR or GST)" 
+            required
+            style="flex: 1;"
+          >
+          <input 
+            type="text" 
+            id="synonymAliasInput" 
+            class="form-input" 
+            placeholder="Alias / expansion (e.g. income tax return)" 
+            required
+            style="flex: 1;"
+          >
+          <button type="submit" id="addSynonymBtn" class="btn-pill btn-primary" style="padding: 8px 20px;">
+            + Add Synonym
+          </button>
+        </div>
+        <div id="synonymStatus" style="margin-top: 10px; font-size: 0.88rem; display: none;"></div>
+      </form>
     </div>
 
-    <table class="channel-table">
-      <thead>
-        <tr>
-          <th>Channel</th>
-          <th>Group</th>
-          <th>Max Videos</th>
-          <th>Stored Videos</th>
-          <th>Last Synced</th>
-          <th style="text-align: right;">Actions</th>
-        </tr>
-      </thead>
-      <tbody id="channelsTableBody">
-        <tr>
-          <td colspan="6" style="text-align: center; color: var(--text-muted); padding: 40px;">Loading channels...</td>
-        </tr>
-      </tbody>
-    </table>
+    <div class="card-box" style="padding: 0; overflow-x: auto;">
+      <div style="padding: 16px 20px; border-bottom: 1px solid var(--border-color); display: flex; justify-content: space-between; align-items: center;">
+        <h3 style="font-size: 1rem; font-weight: 600;">Active Synonyms</h3>
+        <span style="font-size: 0.85rem; color: var(--text-secondary);">Searches for either word automatically expand to match the other</span>
+      </div>
+
+      <table class="channel-table">
+        <thead>
+          <tr>
+            <th>Term</th>
+            <th>Equivalent / Alias</th>
+            <th style="text-align: right;">Actions</th>
+          </tr>
+        </thead>
+        <tbody id="synonymsTableBody">
+          <tr>
+            <td colspan="3" style="text-align: center; color: var(--text-muted); padding: 40px;">Loading synonyms...</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
   </div>
 </div>
 
 <!-- Edit Channel Modal -->
-<div id="editChannelModal" style="display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.6); z-index: 200; align-items: center; justify-content: center;">
-  <div class="card-box" style="width: 420px; max-width: 90vw; background: var(--bg-surface);">
+<div id="editChannelModal" class="modal-backdrop" style="display: none;">
+  <div class="modal-box">
     <h3 style="margin-bottom: 16px; font-size: 1.15rem;">Edit Channel Settings</h3>
     <input type="hidden" id="editChannelId">
     <div style="margin-bottom: 12px;">
       <label style="display:block; font-size: 0.82rem; color: var(--text-secondary); margin-bottom: 4px;">Channel</label>
       <div id="editChannelTitle" style="font-weight: 600; font-size: 0.95rem;"></div>
     </div>
-    <div style="margin-bottom: 12px;">
+    <div style="margin-bottom: 20px;">
       <label style="display:block; font-size: 0.82rem; color: var(--text-secondary); margin-bottom: 4px;">Group Name</label>
       <input type="text" id="editGroupName" class="form-input" style="width: 100%;">
-    </div>
-    <div style="margin-bottom: 20px;">
-      <label style="display:block; font-size: 0.82rem; color: var(--text-secondary); margin-bottom: 4px;">Max Videos</label>
-      <input type="number" id="editMaxVideos" class="form-input" style="width: 100%;" min="10" max="5000">
     </div>
     <div style="display: flex; justify-content: flex-end; gap: 8px;">
       <button class="btn-pill" id="cancelEditBtn">Cancel</button>
       <button class="btn-pill btn-primary" id="saveEditBtn">Save Changes</button>
+    </div>
+  </div>
+</div>
+
+<!-- Edit Playlist Modal -->
+<div id="editPlaylistModal" class="modal-backdrop" style="display: none;">
+  <div class="modal-box">
+    <h3 style="margin-bottom: 16px; font-size: 1.15rem;">Edit Playlist Settings</h3>
+    <input type="hidden" id="editPlaylistId">
+    <div style="margin-bottom: 12px;">
+      <label style="display:block; font-size: 0.82rem; color: var(--text-secondary); margin-bottom: 4px;">Playlist</label>
+      <div id="editPlaylistTitle" style="font-weight: 600; font-size: 0.95rem;"></div>
+    </div>
+    <div style="margin-bottom: 20px;">
+      <label style="display:block; font-size: 0.82rem; color: var(--text-secondary); margin-bottom: 4px;">Group Name</label>
+      <input type="text" id="editPlaylistGroupName" class="form-input" style="width: 100%;">
+    </div>
+    <div style="display: flex; justify-content: flex-end; gap: 8px;">
+      <button class="btn-pill" id="cancelEditPlaylistBtn">Cancel</button>
+      <button class="btn-pill btn-primary" id="saveEditPlaylistBtn">Save Changes</button>
     </div>
   </div>
 </div>

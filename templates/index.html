@@ -10,6 +10,11 @@
       <svg viewBox="0 0 24 24"><path d="M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z"/></svg>
       <span class="nav-item-title">All Videos</span>
     </div>
+    <div class="nav-item" id="navSavedVideos" data-filter="saved">
+      <svg viewBox="0 0 24 24"><path d="M17 3H7c-1.1 0-1.99.9-1.99 2L5 21l7-3 7 3V5c0-1.1-.9-2-2-2zm0 15l-5-2.18L7 18V5h10v13z"/></svg>
+      <span class="nav-item-title">Saved Videos</span>
+      <span class="nav-badge" id="savedVideosBadge" style="display: none;">0</span>
+    </div>
     <div class="nav-item" id="navWatchLater" data-filter="watch_later">
       <svg viewBox="0 0 24 24"><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10 10-4.5 10-10S17.5 2 12 2zm4.2 14.2L11 13V7h1.5v5.2l4.5 2.7-.8 1.3z"/></svg>
       <span class="nav-item-title">Watch Later</span>
@@ -17,13 +22,31 @@
     </div>
   </div>
 
-  <!-- Channel Groups Section (populated dynamically) -->
+  <!-- Saved Searches (Smart Lists) -->
+  <div class="nav-section-title" id="savedSearchesHeader" style="margin-top: 10px; cursor: pointer; display: none;">
+    <span>Saved Searches</span>
+    <span id="savedSearchesToggleIcon">&#9662;</span>
+  </div>
+  <div id="savedSearchesContainer"></div>
+
+  <!-- Playlists Section (populated dynamically) -->
+  <div class="nav-section-title" id="playlistsHeader" style="margin-top: 10px; cursor: pointer;">
+    <span>Playlists</span>
+    <span id="playlistsToggleIcon">&#9662;</span>
+  </div>
+  <div id="playlistsGroupsContainer"></div>
+
+  <!-- Channels Section (populated dynamically) -->
+  <div class="nav-section-title" id="channelsHeader" style="margin-top: 14px; cursor: pointer;">
+    <span>Channels</span>
+    <span id="channelsToggleIcon">&#9662;</span>
+  </div>
   <div id="channelGroupsContainer"></div>
 
-  <div class="nav-section">
+  <div class="nav-section" style="margin-top: 16px;">
     <a href="/channels" class="nav-item">
-      <svg viewBox="0 0 24 24"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg>
-      <span class="nav-item-title">Manage Channels</span>
+      <svg viewBox="0 0 24 24"><path d="M19.43 12.98c.04-.32.07-.64.07-.98s-.03-.66-.07-.98l2.11-1.65c.19-.15.24-.42.12-.64l-2-3.46c-.12-.22-.39-.3-.61-.22l-2.49 1c-.52-.4-1.08-.73-1.69-.98l-.38-2.65A.488.488 0 0 0 14 2h-4c-.25 0-.46.18-.49.42l-.38 2.65c-.61.25-1.17.59-1.69.98l-2.49-1c-.23-.09-.49 0-.61.22l-2 3.46c-.13.22-.07.49.12.64l2.11 1.65c-.04.32-.07.65-.07.98s.03.66.07.98l-2.11 1.65c-.19.15-.24.42-.12.64l2 3.46c.12.22.39.3.61.22l2.49-1c.52.4 1.08.73 1.69.98l.38 2.65c.03.24.24.42.49.42h4c.25 0 .46-.18.49-.42l.38-2.65c.61-.25 1.17-.59 1.69-.98l2.49 1c.23.09.49 0 .61-.22l2-3.46c.12-.22.07-.49-.12-.64l-2.11-1.65zM12 15.5c-1.93 0-3.5-1.57-3.5-3.5s1.57-3.5 3.5-3.5 3.5 1.57 3.5 3.5-1.57 3.5-3.5 3.5z"/></svg>
+      <span class="nav-item-title">Manage Content</span>
     </a>
   </div>
 </aside>
@@ -32,6 +55,15 @@
 <section class="app-content">
   <!-- Filters Bar -->
   <div class="filter-bar">
+    <!-- Source Filter Chips -->
+    <div class="filter-group" id="sourceFilters">
+      <button class="chip-btn active" data-source="all">All Sources</button>
+      <button class="chip-btn" data-source="channels">Channels</button>
+      <button class="chip-btn" data-source="playlists">Playlists</button>
+      <button class="chip-btn" data-source="saved">Saved Videos</button>
+    </div>
+
+    <!-- Date Range Chips -->
     <div class="filter-group" id="dateRangeFilters">
       <button class="chip-btn active" data-range="all">All Time</button>
       <button class="chip-btn" data-range="today">Today</button>
@@ -39,6 +71,14 @@
       <button class="chip-btn" data-range="month">This Month</button>
     </div>
 
+    <!-- Playlist Sort Controls (visible only when viewing a playlist) -->
+    <div class="filter-group" id="playlistSortControls" style="display: none;">
+      <span style="font-size: 0.8rem; color: var(--text-secondary); margin-right: 2px;">Order:</span>
+      <button class="chip-btn active" id="sortPlaylistOrderBtn">Playlist Order</button>
+      <button class="chip-btn" id="sortNewestBtn">Newest First</button>
+    </div>
+
+    <!-- Toggles & Sync -->
     <div class="filter-group">
       <label class="toggle-label" title="Show only videos you haven't watched yet">
         <input type="checkbox" id="unwatchedToggle">
@@ -56,18 +96,59 @@
     </div>
   </div>
 
-  <!-- Active Filter / Channel Title Header -->
+  <!-- Search Information & Meta Banner (visible when searching) -->
+  <div id="searchMetaBanner" style="display: none; margin-bottom: 16px;">
+    <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 8px;">
+      <div style="display: flex; align-items: center; gap: 10px;">
+        <span id="searchResultCountText" style="font-size: 1rem; font-weight: 600;"></span>
+        <button class="btn-pill btn-sm" id="saveCurrentSearchBtn" title="Pin this search as a smart list in sidebar">
+          <svg style="width:14px;height:14px;fill:currentColor;vertical-align:-2px;" viewBox="0 0 24 24"><path d="M17 3H7c-1.1 0-1.99.9-1.99 2L5 21l7-3 7 3V5c0-1.1-.9-2-2-2zm0 15l-5-2.18L7 18V5h10v13z"/></svg>
+          Save this search
+        </button>
+      </div>
+
+      <div style="display: flex; align-items: center; gap: 8px;">
+        <span style="font-size: 0.82rem; color: var(--text-secondary);">Sort:</span>
+        <select id="searchSortSelect" class="form-input" style="padding: 4px 8px; font-size: 0.82rem;">
+          <option value="relevance" selected>Best Match</option>
+          <option value="newest">Newest First</option>
+          <option value="oldest">Oldest First</option>
+          <option value="longest">Longest First</option>
+        </select>
+      </div>
+    </div>
+
+    <!-- Auto-corrected Notice -->
+    <div id="autoCorrectedNotice" class="search-notice" style="display: none;">
+      Showing results for <strong id="autoCorrectedTerm"></strong>. Search instead for <a href="#" id="searchOriginalLink"></a>.
+    </div>
+
+    <!-- Did You Mean Suggestion -->
+    <div id="didYouMeanNotice" class="search-notice" style="display: none;">
+      Did you mean: <a href="#" id="didYouMeanLink" style="font-weight: 600;"></a>?
+    </div>
+
+    <!-- Ignored Tokens Notice -->
+    <div id="ignoredTokensNotice" class="search-notice" style="display: none;">
+      <span style="color: var(--text-muted);">Ignored unrecognized words: </span><span id="ignoredTokensList"></span>
+    </div>
+
+    <!-- Index In Progress Warning -->
+    <div id="indexInProgressNotice" class="search-notice warning" style="display: none;">
+      Some videos are still being indexed; results may be incomplete.
+    </div>
+  </div>
+
+  <!-- Active Filter Heading -->
   <div id="activeFilterHeading" style="margin-bottom: 16px; display: none;">
     <h2 id="activeFilterTitle" style="font-size: 1.15rem; font-weight: 600; display: inline-flex; align-items: center; gap: 8px;"></h2>
     <button class="btn-pill" id="clearFilterBtn" style="font-size: 0.75rem; padding: 2px 8px; margin-left: 8px;">Clear filter &times;</button>
   </div>
 
   <!-- Video Grid -->
-  <div class="video-grid" id="videoGrid">
-    <!-- Populated by JavaScript -->
-  </div>
+  <div class="video-grid" id="videoGrid"></div>
 
-  <!-- Load More / Spinner -->
+  <!-- Load More -->
   <div class="load-more-container" id="loadMoreContainer" style="display: none;">
     <button class="btn-pill" id="loadMoreBtn">Load more videos</button>
   </div>

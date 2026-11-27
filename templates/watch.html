@@ -33,7 +33,9 @@
           {% if video.channel_thumbnail %}
             <img class="watch-channel-avatar" src="{{ video.channel_thumbnail }}" alt="{{ video.channel_title }}">
           {% else %}
-            <div class="watch-channel-avatar" style="background: #444;"></div>
+            <div class="watch-channel-avatar" style="background: #444; display: flex; align-items: center; justify-content: center; font-weight: bold; color: #aaa;">
+              {{ (video.channel_title or 'Y')[0] }}
+            </div>
           {% endif %}
         </a>
         <div>
@@ -74,15 +76,37 @@
       <div class="description-header">
         <span id="descDateFull"></span>
       </div>
-      <div class="description-content collapsed" id="descriptionContent">
-        <!-- Rendered with clickable URLs by JS -->
-      </div>
+      <div class="description-content collapsed" id="descriptionContent"></div>
       <div class="description-toggle" id="descriptionToggleBtn">Show more</div>
     </div>
   </div>
 
-  <!-- Right Column: My Channels Only Recommendations -->
+  <!-- Right Column: Playlist Queue & My Channels Only Recommendations -->
   <aside class="watch-recommendations">
+    <!-- Playlist Queue Panel (when opened from a playlist) -->
+    {% if playlist %}
+    <div class="playlist-queue-card" id="playlistQueueCard">
+      <div class="playlist-queue-header">
+        <div style="flex: 1; min-width: 0;">
+          <div style="font-size: 0.72rem; text-transform: uppercase; color: var(--text-muted); font-weight: 700; letter-spacing: 0.5px;">Playlist Queue</div>
+          <h3 style="font-size: 0.95rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">{{ playlist.title }}</h3>
+          <div style="font-size: 0.78rem; color: var(--text-secondary);" id="playlistQueueCounter"></div>
+        </div>
+        <div style="display: flex; gap: 4px;">
+          <button class="btn-icon" id="queuePrevBtn" title="Previous video" style="width: 32px; height: 32px;">
+            <svg viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6l8.5 6V6z"/></svg>
+          </button>
+          <button class="btn-icon" id="queueNextBtn" title="Next video" style="width: 32px; height: 32px;">
+            <svg viewBox="0 0 24 24"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg>
+          </button>
+        </div>
+      </div>
+      <div class="playlist-queue-list" id="playlistQueueList">
+        <!-- Rendered by JS -->
+      </div>
+    </div>
+    {% endif %}
+
     <!-- More from this channel -->
     <div class="rec-section" id="recSameChannelSection">
       <h3 class="rec-section-title">More from {{ video.channel_title }}</h3>
@@ -105,6 +129,14 @@
 <script id="videoData" type="application/json">
   {{ video | tojson | safe }}
 </script>
+{% if playlist %}
+<script id="playlistData" type="application/json">
+  {{ playlist | tojson | safe }}
+</script>
+<script id="playlistQueueData" type="application/json">
+  {{ playlist_queue | tojson | safe }}
+</script>
+{% endif %}
 {% endblock %}
 
 {% block scripts %}

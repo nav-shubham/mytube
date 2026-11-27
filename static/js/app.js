@@ -2,17 +2,25 @@
 const state = {
   channelId: null,
   channelTitle: null,
+  playlistId: null,
+  playlistTitle: null,
+  playlistSort: "playlist",
   groupName: null,
+  source: "all",
   watchLaterOnly: false,
+  savedOnly: false,
   unwatchedOnly: false,
   includeShorts: false,
   dateRange: "all",
   searchQuery: "",
+  searchSort: "relevance",
   page: 1,
   limit: 24,
   isLoading: false,
   hasMore: false,
-  channels: []
+  channels: [],
+  playlists: [],
+  savedSearches: []
 };
 
 // DOM Elements
@@ -22,8 +30,15 @@ const loadMoreBtn = document.getElementById("loadMoreBtn");
 const unwatchedToggle = document.getElementById("unwatchedToggle");
 const shortsToggle = document.getElementById("shortsToggle");
 const dateRangeFilters = document.getElementById("dateRangeFilters");
+const sourceFilters = document.getElementById("sourceFilters");
+const playlistSortControls = document.getElementById("playlistSortControls");
+const sortPlaylistOrderBtn = document.getElementById("sortPlaylistOrderBtn");
+const sortNewestBtn = document.getElementById("sortNewestBtn");
 const channelGroupsContainer = document.getElementById("channelGroupsContainer");
+const playlistsGroupsContainer = document.getElementById("playlistsGroupsContainer");
 const navAllVideos = document.getElementById("navAllVideos");
+const navSavedVideos = document.getElementById("navSavedVideos");
+const savedVideosBadge = document.getElementById("savedVideosBadge");
 const navWatchLater = document.getElementById("navWatchLater");
 const watchLaterBadge = document.getElementById("watchLaterBadge");
 const activeFilterHeading = document.getElementById("activeFilterHeading");
@@ -32,6 +47,24 @@ const clearFilterBtn = document.getElementById("clearFilterBtn");
 const globalSearchInput = document.getElementById("globalSearchInput");
 const globalSearchForm = document.getElementById("globalSearchForm");
 const syncStatusText = document.getElementById("syncStatusText");
+
+// Smart Search & Suggestions DOM Elements
+const searchSuggestionsBox = document.getElementById("searchSuggestionsBox");
+const savedSearchesHeader = document.getElementById("savedSearchesHeader");
+const savedSearchesToggleIcon = document.getElementById("savedSearchesToggleIcon");
+const savedSearchesContainer = document.getElementById("savedSearchesContainer");
+const searchMetaBanner = document.getElementById("searchMetaBanner");
+const searchResultCountText = document.getElementById("searchResultCountText");
+const saveCurrentSearchBtn = document.getElementById("saveCurrentSearchBtn");
+const searchSortSelect = document.getElementById("searchSortSelect");
+const autoCorrectedNotice = document.getElementById("autoCorrectedNotice");
+const autoCorrectedTerm = document.getElementById("autoCorrectedTerm");
+const searchOriginalLink = document.getElementById("searchOriginalLink");
+const didYouMeanNotice = document.getElementById("didYouMeanNotice");
+const didYouMeanLink = document.getElementById("didYouMeanLink");
+const ignoredTokensNotice = document.getElementById("ignoredTokensNotice");
+const ignoredTokensList = document.getElementById("ignoredTokensList");
+const indexInProgressNotice = document.getElementById("indexInProgressNotice");
 
 // Initialize from URL search params
 function initFromUrl() {
@@ -42,6 +75,23 @@ function initFromUrl() {
   }
   if (urlParams.has("channel")) {
     state.channelId = urlParams.get("channel");
+    state.source = "channels";
+  }
+  if (urlParams.has("playlist") || urlParams.has("list")) {
+    state.playlistId = urlParams.get("playlist") || urlParams.get("list");
+    state.source = "playlists";
+  }
+  if (urlParams.has("source")) {
+    state.source = urlParams.get("source").toLowerCase();
+  }
+  if (urlParams.has("saved")) {
+    state.savedOnly = urlParams.get("saved") === "1" || urlParams.get("saved") === "true";
+    if (state.savedOnly) state.source = "saved";
+  }
+  if (urlParams.has("sort")) {
+    state.playlistSort = urlParams.get("sort");
+    state.searchSort = urlParams.get("sort");
+    if (searchSortSelect) searchSortSelect.value = state.searchSort;
   }
   if (urlParams.has("group")) {
     state.groupName = urlParams.get("group");
@@ -61,6 +111,8 @@ function initFromUrl() {
     state.dateRange = urlParams.get("range");
     updateDateRangeUI(state.dateRange);
   }
+
+  updateSourceUI(state.source);
 }
 
 // Helpers
@@ -103,11 +155,60 @@ function escapeHtml(str) {
   return div.innerHTML;
 }
 
-// Update UI Header
+function highlightTokensInTitle(rawTitle, tokens) {
+  if (!rawTitle) return "";
+  if (!tokens || !tokens.length) return escapeHtml(rawTitle);
+
+  const cleanTokens = tokens
+    .map(t => (t || "").trim())
+    .filter(t => t.length >= 2);
+
+  if (!cleanTokens.length) return escapeHtml(rawTitle);
+
+  // Build a regex matching any of the tokens (escape special regex chars)
+  const escaped = cleanTokens.map(t => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  const regex = new RegExp(`(${escaped.join("|")})`, "gi");
+
+  const parts = rawTitle.split(regex);
+  return parts.map(part => {
+    if (!part) return "";
+    const isMatch = cleanTokens.some(t => t.toLowerCase() === part.toLowerCase());
+    if (isMatch) {
+      return `<mark>${escapeHtml(part)}</mark>`;
+    }
+    return escapeHtml(part);
+  }).join("");
+}
+
+function renderMatchReasonBadges(reasons) {
+  if (!reasons || !reasons.length) return "";
+  const reasonMap = {
+    "title": { label: "Title Match", cls: "reason-title" },
+    "channel": { label: "Channel Match", cls: "reason-channel" },
+    "playlist": { label: "Playlist Match", cls: "reason-playlist" },
+    "description": { label: "Description Match", cls: "reason-description" },
+    "similar meaning": { label: "Similar Meaning", cls: "reason-similar-meaning" },
+    "spelling corrected": { label: "Spelling Corrected", cls: "reason-spelling-corrected" }
+  };
+  return reasons.slice(0, 2).map(r => {
+    const key = (r || "").toLowerCase();
+    const info = reasonMap[key] || { label: r, cls: "reason-title" };
+    return `<span class="badge-reason ${info.cls}">${escapeHtml(info.label)}</span>`;
+  }).join(" ");
+}
+
+// Header and Active Filter Display
 function updateActiveFilterUI() {
   let title = "";
   if (state.watchLaterOnly) {
     title = "Watch Later";
+  } else if (state.source === "saved" || state.savedOnly) {
+    title = "Saved Videos";
+  } else if (state.playlistTitle) {
+    title = `Playlist: ${state.playlistTitle}`;
+  } else if (state.playlistId) {
+    const pl = state.playlists.find(p => p.id === state.playlistId);
+    title = `Playlist: ${pl ? pl.title : state.playlistId}`;
   } else if (state.channelTitle) {
     title = `Channel: ${state.channelTitle}`;
   } else if (state.channelId) {
@@ -117,6 +218,8 @@ function updateActiveFilterUI() {
     title = `Group: ${state.groupName}`;
   } else if (state.searchQuery) {
     title = `Search: "${state.searchQuery}"`;
+  } else if (state.source && state.source !== "all") {
+    title = `Source: ${state.source.charAt(0).toUpperCase() + state.source.slice(1)}`;
   }
 
   if (title) {
@@ -126,32 +229,118 @@ function updateActiveFilterUI() {
     activeFilterHeading.style.display = "none";
   }
 
+  // Show/Hide playlist sorting controls
+  if (state.playlistId) {
+    playlistSortControls.style.display = "flex";
+    if (state.playlistSort === "newest") {
+      sortNewestBtn.classList.add("active");
+      sortPlaylistOrderBtn.classList.remove("active");
+    } else {
+      sortPlaylistOrderBtn.classList.add("active");
+      sortNewestBtn.classList.remove("active");
+    }
+  } else {
+    playlistSortControls.style.display = "none";
+  }
+
   // Update active sidebar selection
   document.querySelectorAll(".nav-item").forEach(item => item.classList.remove("active"));
   if (state.watchLaterOnly) {
     navWatchLater.classList.add("active");
-  } else if (!state.channelId && !state.groupName && !state.searchQuery) {
-    navAllVideos.classList.add("active");
+  } else if (state.source === "saved" || state.savedOnly) {
+    navSavedVideos.classList.add("active");
+  } else if (state.playlistId) {
+    const el = document.getElementById(`nav-pl-${state.playlistId}`);
+    if (el) el.classList.add("active");
   } else if (state.channelId) {
     const el = document.getElementById(`nav-ch-${state.channelId}`);
     if (el) el.classList.add("active");
-  } else if (state.groupName) {
-    const el = document.getElementById(`nav-grp-${state.groupName}`);
-    if (el) el.classList.add("active");
+  } else if (!state.groupName && !state.searchQuery && state.source === "all") {
+    navAllVideos.classList.add("active");
   }
 }
 
 function updateDateRangeUI(range) {
   dateRangeFilters.querySelectorAll(".chip-btn").forEach(btn => {
-    if (btn.dataset.range === range) {
-      btn.classList.add("active");
-    } else {
-      btn.classList.remove("active");
-    }
+    btn.classList.toggle("active", btn.dataset.range === range);
   });
 }
 
-// Fetch and render Channels for sidebar
+function updateSourceUI(source) {
+  sourceFilters.querySelectorAll(".chip-btn").forEach(btn => {
+    btn.classList.toggle("active", btn.dataset.source === source);
+  });
+}
+
+// Fetch Playlists for Sidebar
+async function loadPlaylists() {
+  try {
+    const res = await fetch("/api/playlists");
+    if (!res.ok) return;
+    const data = await res.json();
+    state.playlists = data.playlists || [];
+
+    const groups = {};
+    state.playlists.forEach(pl => {
+      const g = pl.group_name || "Playlists";
+      if (!groups[g]) groups[g] = [];
+      groups[g].push(pl);
+    });
+
+    renderPlaylistsSidebar(groups);
+    updateActiveFilterUI();
+  } catch (err) {
+    console.error("Failed to load playlists:", err);
+  }
+}
+
+function renderPlaylistsSidebar(groups) {
+  playlistsGroupsContainer.innerHTML = "";
+  const sortedGroups = Object.keys(groups).sort();
+
+  sortedGroups.forEach(grpName => {
+    const plList = groups[grpName];
+    const section = document.createElement("div");
+    section.className = "nav-section";
+
+    plList.forEach(pl => {
+      const plItem = document.createElement("div");
+      plItem.className = "nav-item";
+      plItem.id = `nav-pl-${pl.id}`;
+
+      const avatarHtml = pl.thumbnail 
+        ? `<img class="channel-avatar" style="border-radius:4px;" src="${escapeHtml(pl.thumbnail)}" alt="" loading="lazy">`
+        : `<div class="channel-avatar" style="border-radius:4px; background:#444;"></div>`;
+
+      plItem.innerHTML = `
+        ${avatarHtml}
+        <span class="nav-item-title" title="${escapeHtml(pl.title)}">${escapeHtml(pl.title)}</span>
+        ${pl.unwatched_count > 0 ? `<span class="nav-badge">${pl.unwatched_count}</span>` : ""}
+      `;
+
+      plItem.addEventListener("click", () => {
+        state.playlistId = pl.id;
+        state.playlistTitle = pl.title;
+        state.channelId = null;
+        state.channelTitle = null;
+        state.groupName = null;
+        state.source = "playlists";
+        state.savedOnly = false;
+        state.watchLaterOnly = false;
+        state.page = 1;
+        updateSourceUI("playlists");
+        updateActiveFilterUI();
+        fetchVideos(true);
+      });
+
+      section.appendChild(plItem);
+    });
+
+    playlistsGroupsContainer.appendChild(section);
+  });
+}
+
+// Fetch Channels for Sidebar
 async function loadChannels() {
   try {
     const res = await fetch("/api/channels");
@@ -159,15 +348,11 @@ async function loadChannels() {
     const data = await res.json();
     state.channels = data.channels || [];
 
-    // Group channels by group_name
     const groups = {};
-    let totalUnwatched = 0;
-
     state.channels.forEach(ch => {
       const g = ch.group_name || "General";
       if (!groups[g]) groups[g] = [];
       groups[g].push(ch);
-      totalUnwatched += (ch.unwatched_count || 0);
     });
 
     renderChannelSidebar(groups);
@@ -179,8 +364,8 @@ async function loadChannels() {
 
 function renderChannelSidebar(groups) {
   channelGroupsContainer.innerHTML = "";
-
   const sortedGroups = Object.keys(groups).sort();
+
   sortedGroups.forEach(grpName => {
     const chList = groups[grpName];
     const section = document.createElement("div");
@@ -194,6 +379,10 @@ function renderChannelSidebar(groups) {
       state.groupName = grpName;
       state.channelId = null;
       state.channelTitle = null;
+      state.playlistId = null;
+      state.playlistTitle = null;
+      state.source = "channels";
+      state.savedOnly = false;
       state.watchLaterOnly = false;
       state.page = 1;
       updateActiveFilterUI();
@@ -219,9 +408,14 @@ function renderChannelSidebar(groups) {
       chItem.addEventListener("click", () => {
         state.channelId = ch.id;
         state.channelTitle = ch.title;
+        state.playlistId = null;
+        state.playlistTitle = null;
         state.groupName = null;
+        state.source = "channels";
+        state.savedOnly = false;
         state.watchLaterOnly = false;
         state.page = 1;
+        updateSourceUI("channels");
         updateActiveFilterUI();
         fetchVideos(true);
       });
@@ -233,17 +427,36 @@ function renderChannelSidebar(groups) {
   });
 }
 
+// Fetch saved videos count for sidebar badge
+async function loadSavedVideosCount() {
+  try {
+    const res = await fetch("/api/saved-videos");
+    if (res.ok) {
+      const data = await res.json();
+      const count = (data.saved_videos || []).length;
+      if (count > 0) {
+        savedVideosBadge.textContent = count;
+        savedVideosBadge.style.display = "inline-block";
+      } else {
+        savedVideosBadge.style.display = "none";
+      }
+    }
+  } catch (e) {}
+}
+
 // Fetch Videos
 async function fetchVideos(reset = false) {
   if (state.isLoading) return;
   state.isLoading = true;
+
+  const isSmartSearch = Boolean(state.searchQuery && state.searchQuery.trim());
 
   if (reset) {
     state.page = 1;
     videoGrid.innerHTML = `
       <div class="empty-state">
         <div class="spinning" style="display:inline-block; font-size: 2rem;">&#8635;</div>
-        <p style="margin-top: 10px;">Loading videos...</p>
+        <p style="margin-top: 10px;">${isSmartSearch ? "Searching library..." : "Loading videos..."}</p>
       </div>
     `;
     loadMoreContainer.style.display = "none";
@@ -251,21 +464,44 @@ async function fetchVideos(reset = false) {
     loadMoreBtn.textContent = "Loading...";
   }
 
-  const params = new URLSearchParams({
-    page: state.page,
-    limit: state.limit,
-    shorts: state.includeShorts ? "1" : "0",
-    unwatched: state.unwatchedOnly ? "1" : "0",
-    range: state.dateRange
-  });
+  if (isSmartSearch) {
+    if (searchMetaBanner) searchMetaBanner.style.display = "block";
+  } else {
+    if (searchMetaBanner) searchMetaBanner.style.display = "none";
+  }
 
-  if (state.channelId) params.append("channel", state.channelId);
-  if (state.groupName) params.append("group", state.groupName);
-  if (state.watchLaterOnly) params.append("watch_later", "1");
-  if (state.searchQuery) params.append("q", state.searchQuery);
+  let apiUrl = "";
+  if (isSmartSearch) {
+    const searchParams = new URLSearchParams({
+      q: state.searchQuery.trim(),
+      sort: state.searchSort || "relevance",
+      page: state.page,
+      limit: state.limit
+    });
+    apiUrl = `/api/search?${searchParams.toString()}`;
+  } else {
+    const params = new URLSearchParams({
+      page: state.page,
+      limit: state.limit,
+      shorts: state.includeShorts ? "1" : "0",
+      unwatched: state.unwatchedOnly ? "1" : "0",
+      range: state.dateRange
+    });
+
+    if (state.source) params.append("source", state.source);
+    if (state.channelId) params.append("channel", state.channelId);
+    if (state.playlistId) {
+      params.append("playlist", state.playlistId);
+      if (state.playlistSort) params.append("sort", state.playlistSort);
+    }
+    if (state.groupName) params.append("group", state.groupName);
+    if (state.savedOnly || state.source === "saved") params.append("saved", "1");
+    if (state.watchLaterOnly) params.append("watch_later", "1");
+    apiUrl = `/api/videos?${params.toString()}`;
+  }
 
   try {
-    const res = await fetch(`/api/videos?${params.toString()}`);
+    const res = await fetch(apiUrl);
     if (!res.ok) throw new Error("Failed to load videos");
     const data = await res.json();
 
@@ -273,22 +509,92 @@ async function fetchVideos(reset = false) {
       videoGrid.innerHTML = "";
     }
 
-    const videos = data.videos || [];
-    state.hasMore = data.has_more;
+    const videos = isSmartSearch ? (data.results || []) : (data.videos || []);
+    state.hasMore = Boolean(data.has_more);
 
-    if (state.watchLaterOnly) {
-      watchLaterBadge.textContent = data.total;
-      watchLaterBadge.style.display = data.total > 0 ? "inline-block" : "none";
+    if (state.watchLaterOnly && !isSmartSearch) {
+      watchLaterBadge.textContent = data.total || 0;
+      watchLaterBadge.style.display = (data.total > 0) ? "inline-block" : "none";
+    }
+
+    if (isSmartSearch) {
+      // Update result count header
+      if (searchResultCountText) {
+        const totalCount = data.total || 0;
+        searchResultCountText.textContent = `${totalCount.toLocaleString()} result${totalCount === 1 ? "" : "s"} for "${state.searchQuery}"`;
+      }
+
+      // Auto-corrected banner
+      if (autoCorrectedNotice) {
+        if (data.auto_corrected && data.corrected_query) {
+          autoCorrectedNotice.style.display = "block";
+          if (autoCorrectedTerm) autoCorrectedTerm.textContent = data.corrected_query;
+          if (searchOriginalLink) {
+            searchOriginalLink.textContent = data.original_query;
+            searchOriginalLink.onclick = (e) => {
+              e.preventDefault();
+              state.searchQuery = `"${data.original_query}"`;
+              if (globalSearchInput) globalSearchInput.value = state.searchQuery;
+              fetchVideos(true);
+            };
+          }
+        } else {
+          autoCorrectedNotice.style.display = "none";
+        }
+      }
+
+      // Did You Mean banner
+      if (didYouMeanNotice) {
+        if (data.did_you_mean && !data.auto_corrected) {
+          didYouMeanNotice.style.display = "block";
+          if (didYouMeanLink) {
+            didYouMeanLink.textContent = data.did_you_mean;
+            didYouMeanLink.onclick = (e) => {
+              e.preventDefault();
+              state.searchQuery = data.did_you_mean;
+              if (globalSearchInput) globalSearchInput.value = state.searchQuery;
+              fetchVideos(true);
+            };
+          }
+        } else {
+          didYouMeanNotice.style.display = "none";
+        }
+      }
+
+      // Ignored Tokens banner
+      if (ignoredTokensNotice) {
+        if (data.ignored_tokens && data.ignored_tokens.length > 0) {
+          ignoredTokensNotice.style.display = "block";
+          if (ignoredTokensList) {
+            ignoredTokensList.textContent = data.ignored_tokens.map(t => `'${t}'`).join(", ");
+          }
+        } else {
+          ignoredTokensNotice.style.display = "none";
+        }
+      }
+
+      // Index in progress banner
+      if (indexInProgressNotice) {
+        indexInProgressNotice.style.display = data.indexing_in_progress ? "block" : "none";
+      }
     }
 
     if (videos.length === 0 && reset) {
-      if (state.channels.length === 0) {
+      if (isSmartSearch) {
+        videoGrid.innerHTML = `
+          <div class="empty-state">
+            <svg viewBox="0 0 24 24"><path d="M15.5 14h-.79l-.28-.27A6.471 6.471 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>
+            <h3>No matching videos found</h3>
+            <p style="margin-top: 6px;">Try adjusting your spelling or using fewer keywords. Smart search checks titles, channels, playlists, and descriptions.</p>
+          </div>
+        `;
+      } else if (state.channels.length === 0 && state.playlists.length === 0) {
         videoGrid.innerHTML = `
           <div class="empty-state">
             <svg viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z"/></svg>
-            <h3>No channels added yet</h3>
-            <p style="margin: 8px 0 16px;">Add your favorite YouTube channels to start building your clean personal feed.</p>
-            <a href="/channels" class="btn-pill btn-primary">+ Add Channels</a>
+            <h3>No channels or playlists added yet</h3>
+            <p style="margin: 8px 0 16px;">Add your favorite channels, playlists, or save single videos to build your personal feed.</p>
+            <a href="/channels" class="btn-pill btn-primary">+ Add Content</a>
           </div>
         `;
       } else {
@@ -296,7 +602,7 @@ async function fetchVideos(reset = false) {
           <div class="empty-state">
             <svg viewBox="0 0 24 24"><path d="M15.5 14h-.79l-.28-.27A6.471 6.471 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>
             <h3>No videos found</h3>
-            <p>Try adjusting your search query, date filter, or turning off unwatched-only.</p>
+            <p>Try switching source filters, date ranges, or turning off unwatched-only.</p>
           </div>
         `;
       }
@@ -363,17 +669,31 @@ function renderVideos(videos) {
       </div>
     ` : "";
 
+    const savedBadgeHtml = v.is_saved ? `
+      <div class="short-badge" style="top: 8px; right: 8px; left: auto; background: rgba(30, 80, 160, 0.85);">
+        Saved
+      </div>
+    ` : "";
+
     const channelAvatar = v.channel_thumbnail 
       ? `<img class="channel-avatar-sm" src="${escapeHtml(v.channel_thumbnail)}" alt="" loading="lazy">` 
-      : `<div class="channel-avatar-sm"></div>`;
+      : `<div class="channel-avatar-sm" style="display:flex;align-items:center;justify-content:center;font-weight:bold;color:#aaa;">${(v.channel_title||"")[0]||"Y"}</div>`;
+
+    // Watch URL (include playlist context if currently browsing a playlist)
+    const watchUrl = state.playlistId ? `/watch/${v.id}?playlist=${encodeURIComponent(state.playlistId)}` : `/watch/${v.id}`;
+
+    // Highlighted Title and Match Reason Badges
+    const titleHtml = highlightTokensInTitle(v.title, v.highlight_tokens);
+    const reasonBadgesHtml = renderMatchReasonBadges(v.match_reasons);
 
     card.innerHTML = `
       <div class="thumbnail-wrapper">
-        <a href="/watch/${v.id}">
+        <a href="${watchUrl}">
           <img class="video-thumbnail" src="${escapeHtml(v.thumbnail || '/static/placeholder.svg')}" alt="${escapeHtml(v.title)}" loading="lazy">
         </a>
         ${badgeHtml}
         ${shortBadgeHtml}
+        ${savedBadgeHtml}
         ${progressHtml}
 
         <div class="card-quick-actions">
@@ -391,8 +711,9 @@ function renderVideos(videos) {
           ${channelAvatar}
         </a>
         <div class="video-meta">
-          <a href="/watch/${v.id}">
-            <h3 class="video-title" title="${escapeHtml(v.title)}">${escapeHtml(v.title)}</h3>
+          ${reasonBadgesHtml ? `<div style="margin-bottom: 2px;">${reasonBadgesHtml}</div>` : ""}
+          <a href="${watchUrl}">
+            <h3 class="video-title" title="${escapeHtml(v.title)}">${titleHtml}</h3>
           </a>
           <a href="#" class="video-channel channel-link-filter" data-channel-id="${v.channel_id}" data-channel-title="${escapeHtml(v.channel_title)}">
             ${escapeHtml(v.channel_title)}
@@ -427,7 +748,6 @@ function bindCardActions() {
           btn.classList.toggle("active");
           btn.title = btn.classList.contains("active") ? "Remove from Watch Later" : "Watch Later";
           if (state.watchLaterOnly && isAdded) {
-            // Remove card from watch later view
             const card = document.getElementById(`video-card-${vid}`);
             if (card) card.remove();
           }
@@ -455,7 +775,6 @@ function bindCardActions() {
           card.classList.toggle("watched");
           btn.classList.toggle("active");
           btn.title = !isWatched ? "Mark unwatched" : "Mark watched";
-          // If unwatched-only is active, remove it
           if (state.unwatchedOnly && !isWatched) {
             card.remove();
           }
@@ -466,15 +785,19 @@ function bindCardActions() {
     };
   });
 
-  // Channel link filters
   document.querySelectorAll(".channel-link-filter").forEach(link => {
     link.onclick = (e) => {
       e.preventDefault();
       state.channelId = link.dataset.channelId;
       state.channelTitle = link.dataset.channelTitle;
+      state.playlistId = null;
+      state.playlistTitle = null;
       state.groupName = null;
+      state.source = "channels";
       state.watchLaterOnly = false;
+      state.savedOnly = false;
       state.page = 1;
+      updateSourceUI("channels");
       updateActiveFilterUI();
       fetchVideos(true);
     };
@@ -485,10 +808,29 @@ function bindCardActions() {
 navAllVideos.addEventListener("click", () => {
   state.channelId = null;
   state.channelTitle = null;
+  state.playlistId = null;
+  state.playlistTitle = null;
   state.groupName = null;
+  state.source = "all";
   state.watchLaterOnly = false;
+  state.savedOnly = false;
   state.searchQuery = "";
   if (globalSearchInput) globalSearchInput.value = "";
+  updateSourceUI("all");
+  updateActiveFilterUI();
+  fetchVideos(true);
+});
+
+navSavedVideos.addEventListener("click", () => {
+  state.channelId = null;
+  state.channelTitle = null;
+  state.playlistId = null;
+  state.playlistTitle = null;
+  state.groupName = null;
+  state.source = "saved";
+  state.savedOnly = true;
+  state.watchLaterOnly = false;
+  updateSourceUI("saved");
   updateActiveFilterUI();
   fetchVideos(true);
 });
@@ -496,8 +838,39 @@ navAllVideos.addEventListener("click", () => {
 navWatchLater.addEventListener("click", () => {
   state.channelId = null;
   state.channelTitle = null;
+  state.playlistId = null;
+  state.playlistTitle = null;
   state.groupName = null;
   state.watchLaterOnly = true;
+  state.savedOnly = false;
+  updateActiveFilterUI();
+  fetchVideos(true);
+});
+
+sourceFilters.addEventListener("click", (e) => {
+  const btn = e.target.closest(".chip-btn");
+  if (!btn) return;
+  state.source = btn.dataset.source;
+  state.channelId = null;
+  state.channelTitle = null;
+  state.playlistId = null;
+  state.playlistTitle = null;
+  state.groupName = null;
+  state.savedOnly = state.source === "saved";
+  state.watchLaterOnly = false;
+  updateSourceUI(state.source);
+  updateActiveFilterUI();
+  fetchVideos(true);
+});
+
+sortPlaylistOrderBtn.addEventListener("click", () => {
+  state.playlistSort = "playlist";
+  updateActiveFilterUI();
+  fetchVideos(true);
+});
+
+sortNewestBtn.addEventListener("click", () => {
+  state.playlistSort = "newest";
   updateActiveFilterUI();
   fetchVideos(true);
 });
@@ -505,10 +878,15 @@ navWatchLater.addEventListener("click", () => {
 clearFilterBtn.addEventListener("click", () => {
   state.channelId = null;
   state.channelTitle = null;
+  state.playlistId = null;
+  state.playlistTitle = null;
   state.groupName = null;
+  state.source = "all";
   state.watchLaterOnly = false;
+  state.savedOnly = false;
   state.searchQuery = "";
   if (globalSearchInput) globalSearchInput.value = "";
+  updateSourceUI("all");
   updateActiveFilterUI();
   fetchVideos(true);
 });
@@ -542,10 +920,287 @@ loadMoreBtn.addEventListener("click", () => {
 if (globalSearchForm) {
   globalSearchForm.addEventListener("submit", (e) => {
     e.preventDefault();
+    hideSuggestions();
     state.searchQuery = globalSearchInput.value.trim();
     state.page = 1;
     updateActiveFilterUI();
     fetchVideos(true);
+  });
+}
+
+// Search Sort Change Handler
+if (searchSortSelect) {
+  searchSortSelect.addEventListener("change", (e) => {
+    state.searchSort = e.target.value;
+    fetchVideos(true);
+  });
+}
+
+// Save Current Search Button
+if (saveCurrentSearchBtn) {
+  saveCurrentSearchBtn.addEventListener("click", async () => {
+    if (!state.searchQuery) return;
+    const name = prompt("Name for this saved search / smart list:", state.searchQuery);
+    if (!name || !name.trim()) return;
+    try {
+      const res = await fetch("/api/saved-searches", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: name.trim(), query: state.searchQuery.trim() })
+      });
+      if (res.ok) {
+        loadSavedSearches();
+      } else {
+        const err = await res.json();
+        alert(err.error || "Failed to save search");
+      }
+    } catch (e) {
+      alert("Error saving search: " + e.message);
+    }
+  });
+}
+
+// Load and Render Saved Searches (Smart Lists)
+async function loadSavedSearches() {
+  if (!savedSearchesContainer) return;
+  try {
+    const res = await fetch("/api/saved-searches");
+    if (!res.ok) return;
+    const data = await res.json();
+    const list = data.saved_searches || [];
+    state.savedSearches = list;
+
+    if (list.length === 0) {
+      if (savedSearchesHeader) savedSearchesHeader.style.display = "none";
+      savedSearchesContainer.innerHTML = "";
+      return;
+    }
+
+    if (savedSearchesHeader) savedSearchesHeader.style.display = "flex";
+    savedSearchesContainer.innerHTML = list.map(s => `
+      <div class="saved-search-item ${state.searchQuery === s.query ? 'active' : ''}" data-query="${escapeHtml(s.query)}">
+        <span class="saved-search-label">
+          <svg style="width:14px;height:14px;fill:currentColor;flex-shrink:0;" viewBox="0 0 24 24"><path d="M15.5 14h-.79l-.28-.27A6.471 6.471 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>
+          <span>${escapeHtml(s.name || s.query)}</span>
+        </span>
+        <button class="saved-search-delete" data-id="${s.id}" title="Remove saved search">&times;</button>
+      </div>
+    `).join("");
+
+  } catch (e) {
+    console.error("Failed to load saved searches:", e);
+  }
+}
+
+if (savedSearchesContainer) {
+  savedSearchesContainer.addEventListener("click", async (e) => {
+    const delBtn = e.target.closest(".saved-search-delete");
+    if (delBtn) {
+      e.stopPropagation();
+      const id = delBtn.dataset.id;
+      if (!confirm("Delete this saved search?")) return;
+      try {
+        const res = await fetch(`/api/saved-searches/${id}`, { method: "DELETE" });
+        if (res.ok) {
+          loadSavedSearches();
+        }
+      } catch (err) {
+        console.error("Delete saved search error:", err);
+      }
+      return;
+    }
+
+    const item = e.target.closest(".saved-search-item");
+    if (item) {
+      state.searchQuery = item.dataset.query;
+      if (globalSearchInput) globalSearchInput.value = state.searchQuery;
+      state.page = 1;
+      updateActiveFilterUI();
+      fetchVideos(true);
+    }
+  });
+}
+
+if (savedSearchesHeader) {
+  savedSearchesHeader.addEventListener("click", () => {
+    const isHidden = savedSearchesContainer.style.display === "none";
+    savedSearchesContainer.style.display = isHidden ? "block" : "none";
+    if (savedSearchesToggleIcon) {
+      savedSearchesToggleIcon.textContent = isHidden ? "\u25BE" : "\u25B8";
+    }
+  });
+}
+
+// Search Suggestions Dropdown Management
+let suggestionDebounceTimer = null;
+let activeSuggestionIndex = -1;
+
+function hideSuggestions() {
+  if (searchSuggestionsBox) {
+    searchSuggestionsBox.style.display = "none";
+    searchSuggestionsBox.innerHTML = "";
+    activeSuggestionIndex = -1;
+  }
+}
+
+function updateActiveSuggestion(items) {
+  items.forEach((item, idx) => {
+    item.classList.toggle("selected", idx === activeSuggestionIndex);
+  });
+  if (activeSuggestionIndex >= 0 && activeSuggestionIndex < items.length) {
+    items[activeSuggestionIndex].scrollIntoView({ block: "nearest" });
+  }
+}
+
+async function fetchSuggestions(query) {
+  if (!searchSuggestionsBox) return;
+  try {
+    const res = await fetch(`/api/search/suggest?q=${encodeURIComponent(query)}`);
+    if (!res.ok) return;
+    const data = await res.json();
+    const suggestions = data.suggestions || [];
+
+    if (suggestions.length === 0) {
+      hideSuggestions();
+      return;
+    }
+
+    searchSuggestionsBox.innerHTML = suggestions.map((item, idx) => {
+      let iconHtml = "";
+      if (item.type === "channel") {
+        if (item.thumbnail) {
+          iconHtml = `<img src="${escapeHtml(item.thumbnail)}" class="suggestion-avatar" alt="">`;
+        } else {
+          iconHtml = `<svg class="suggestion-icon" viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 3c1.66 0 3 1.34 3 3s-1.34 3-3 3-3-1.34-3-3 1.34-3 3-3zm0 14.2c-2.5 0-4.71-1.28-6-3.22.03-1.99 4-3.08 6-3.08 1.99 0 5.97 1.09 6 3.08-1.29 1.94-3.5 3.22-6 3.22z"/></svg>`;
+        }
+      } else if (item.type === "playlist") {
+        iconHtml = `<svg class="suggestion-icon" viewBox="0 0 24 24"><path d="M19 9H2v2h17V9zm0-4H2v2h17V5zM2 15h13v-2H2v2zm15-2v6l5-3-5-3z"/></svg>`;
+      } else {
+        iconHtml = `<svg class="suggestion-icon" viewBox="0 0 24 24"><path d="M13 3a9 9 0 0 0-9 9H1l3.89 3.89.07.14L9 12H6c0-3.87 3.13-7 7-7s7 3.13 7 7-3.13 7-7 7c-1.93 0-3.68-.79-4.94-2.06l-1.42 1.42A8.954 8.954 0 0 0 13 21a9 9 0 0 0 0-18zm-1 5v5l4.28 2.54.72-1.21-3.5-2.08V8H12z"/></svg>`;
+      }
+
+      return `
+        <div class="suggestion-item" data-index="${idx}" data-type="${escapeHtml(item.type)}" data-title="${escapeHtml(item.title)}" data-id="${escapeHtml(item.id || '')}">
+          ${iconHtml}
+          <div class="suggestion-content">
+            <span class="suggestion-title">${escapeHtml(item.title)}</span>
+            ${item.subtitle ? `<span class="suggestion-subtitle">${escapeHtml(item.subtitle)}</span>` : ""}
+          </div>
+        </div>
+      `;
+    }).join("");
+
+    searchSuggestionsBox.style.display = "block";
+    activeSuggestionIndex = -1;
+
+    searchSuggestionsBox.querySelectorAll(".suggestion-item").forEach(el => {
+      el.addEventListener("click", () => {
+        const type = el.dataset.type;
+        const title = el.dataset.title;
+        const id = el.dataset.id;
+
+        hideSuggestions();
+
+        if (type === "channel" && id) {
+          state.channelId = id;
+          state.channelTitle = title;
+          state.playlistId = null;
+          state.playlistTitle = null;
+          state.groupName = null;
+          state.source = "channels";
+          state.watchLaterOnly = false;
+          state.savedOnly = false;
+          state.searchQuery = "";
+          if (globalSearchInput) globalSearchInput.value = "";
+          updateSourceUI("channels");
+          updateActiveFilterUI();
+          fetchVideos(true);
+        } else if (type === "playlist" && id) {
+          state.playlistId = id;
+          state.playlistTitle = title;
+          state.channelId = null;
+          state.channelTitle = null;
+          state.groupName = null;
+          state.source = "playlists";
+          state.watchLaterOnly = false;
+          state.savedOnly = false;
+          state.searchQuery = "";
+          if (globalSearchInput) globalSearchInput.value = "";
+          updateSourceUI("playlists");
+          updateActiveFilterUI();
+          fetchVideos(true);
+        } else {
+          if (globalSearchInput) globalSearchInput.value = title;
+          state.searchQuery = title;
+          state.page = 1;
+          updateActiveFilterUI();
+          fetchVideos(true);
+        }
+      });
+    });
+
+  } catch (err) {
+    console.error("Suggestion error:", err);
+  }
+}
+
+if (globalSearchInput) {
+  globalSearchInput.addEventListener("input", () => {
+    const q = globalSearchInput.value.trim();
+    clearTimeout(suggestionDebounceTimer);
+    if (!q) {
+      hideSuggestions();
+      return;
+    }
+    suggestionDebounceTimer = setTimeout(() => {
+      fetchSuggestions(q);
+    }, 250);
+  });
+
+  globalSearchInput.addEventListener("keydown", (e) => {
+    if (!searchSuggestionsBox || searchSuggestionsBox.style.display === "none") return;
+    const items = searchSuggestionsBox.querySelectorAll(".suggestion-item");
+    if (!items.length) return;
+
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      activeSuggestionIndex = (activeSuggestionIndex + 1) % items.length;
+      updateActiveSuggestion(items);
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      activeSuggestionIndex = (activeSuggestionIndex - 1 + items.length) % items.length;
+      updateActiveSuggestion(items);
+    } else if (e.key === "Enter" && activeSuggestionIndex >= 0) {
+      e.preventDefault();
+      items[activeSuggestionIndex].click();
+    } else if (e.key === "Escape") {
+      hideSuggestions();
+    }
+  });
+}
+
+document.addEventListener("click", (e) => {
+  if (!e.target.closest(".search-box-wrapper")) {
+    hideSuggestions();
+  }
+});
+
+// Collapsible sidebars
+const playlistsHeader = document.getElementById("playlistsHeader");
+if (playlistsHeader) {
+  playlistsHeader.addEventListener("click", () => {
+    const isHidden = playlistsGroupsContainer.style.display === "none";
+    playlistsGroupsContainer.style.display = isHidden ? "block" : "none";
+    document.getElementById("playlistsToggleIcon").textContent = isHidden ? "\u25BE" : "\u25B8";
+  });
+}
+
+const channelsHeader = document.getElementById("channelsHeader");
+if (channelsHeader) {
+  channelsHeader.addEventListener("click", () => {
+    const isHidden = channelGroupsContainer.style.display === "none";
+    channelGroupsContainer.style.display = isHidden ? "block" : "none";
+    document.getElementById("channelsToggleIcon").textContent = isHidden ? "\u25BE" : "\u25B8";
   });
 }
 
@@ -564,4 +1219,7 @@ window.addEventListener("sync-status-update", (e) => {
 // Bootstrapping
 initFromUrl();
 loadChannels();
+loadPlaylists();
+loadSavedVideosCount();
+loadSavedSearches();
 fetchVideos(true);

@@ -2,6 +2,12 @@
 const videoDataEl = document.getElementById("videoData");
 const videoData = JSON.parse(videoDataEl.textContent || "{}");
 
+const playlistDataEl = document.getElementById("playlistData");
+const playlistData = playlistDataEl ? JSON.parse(playlistDataEl.textContent || "null") : null;
+
+const playlistQueueDataEl = document.getElementById("playlistQueueData");
+const playlistQueue = playlistQueueDataEl ? JSON.parse(playlistQueueDataEl.textContent || "[]") : [];
+
 // DOM Elements
 const watchLaterBtn = document.getElementById("watchLaterToggleBtn");
 const watchLaterText = document.getElementById("watchLaterText");
@@ -14,9 +20,16 @@ const descDateFull = document.getElementById("descDateFull");
 const recSameChannelList = document.getElementById("recSameChannelList");
 const recOtherChannelsList = document.getElementById("recOtherChannelsList");
 
+// Playlist Queue DOM Elements
+const playlistQueueCounter = document.getElementById("playlistQueueCounter");
+const playlistQueueList = document.getElementById("playlistQueueList");
+const queuePrevBtn = document.getElementById("queuePrevBtn");
+const queueNextBtn = document.getElementById("queueNextBtn");
+
 let player = null;
 let progressInterval = null;
 let hasAutoMarkedWatched = false;
+let currentQueueIndex = -1;
 
 // Format duration
 function formatDuration(seconds) {
@@ -52,7 +65,6 @@ if (videoData.published_at) {
 // Render description
 if (videoData.description) {
   descContent.innerHTML = autolink(videoData.description);
-  // Show toggle button only if content is tall
   setTimeout(() => {
     if (descContent.scrollHeight > 100) {
       descToggleBtn.style.display = "inline-block";
@@ -156,10 +168,86 @@ async function saveProgress(seconds, markWatched = false) {
   }
 }
 
+// ----------------- PLAYLIST QUEUE HANDLING ----------------- //
+
+function initPlaylistQueue() {
+  if (!playlistData || !playlistQueue || playlistQueue.length === 0) return;
+
+  currentQueueIndex = playlistQueue.findIndex(item => item.id === videoData.id);
+  if (currentQueueIndex === -1) currentQueueIndex = 0;
+
+  if (playlistQueueCounter) {
+    playlistQueueCounter.textContent = `Video ${currentQueueIndex + 1} of ${playlistQueue.length}`;
+  }
+
+  // Prev / Next button state
+  if (queuePrevBtn) {
+    queuePrevBtn.disabled = currentQueueIndex <= 0;
+    queuePrevBtn.style.opacity = currentQueueIndex <= 0 ? "0.4" : "1";
+    queuePrevBtn.onclick = () => {
+      if (currentQueueIndex > 0) {
+        const prevVid = playlistQueue[currentQueueIndex - 1];
+        window.location.href = `/watch/${prevVid.id}?playlist=${encodeURIComponent(playlistData.id)}`;
+      }
+    };
+  }
+
+  if (queueNextBtn) {
+    queueNextBtn.disabled = currentQueueIndex >= playlistQueue.length - 1;
+    queueNextBtn.style.opacity = currentQueueIndex >= playlistQueue.length - 1 ? "0.4" : "1";
+    queueNextBtn.onclick = () => {
+      if (currentQueueIndex < playlistQueue.length - 1) {
+        const nextVid = playlistQueue[currentQueueIndex + 1];
+        window.location.href = `/watch/${nextVid.id}?playlist=${encodeURIComponent(playlistData.id)}`;
+      }
+    };
+  }
+
+  // Render Queue List
+  if (playlistQueueList) {
+    playlistQueueList.innerHTML = "";
+    const fragment = document.createDocumentFragment();
+
+    playlistQueue.forEach((item, idx) => {
+      const a = document.createElement("a");
+      a.href = `/watch/${item.id}?playlist=${encodeURIComponent(playlistData.id)}`;
+      a.className = `queue-item ${idx === currentQueueIndex ? 'active' : ''}`;
+      if (idx === currentQueueIndex) a.id = "activeQueueItem";
+
+      const badge = item.duration_seconds > 0 ? `<span class="duration-badge" style="font-size:0.65rem; padding:1px 3px;">${formatDuration(item.duration_seconds)}</span>` : "";
+
+      a.innerHTML = `
+        <span class="queue-item-index">${idx + 1}</span>
+        <div class="mini-thumb-wrapper" style="width: 80px;">
+          <img class="mini-thumb" src="${item.thumbnail || '/static/placeholder.svg'}" alt="" loading="lazy">
+          ${badge}
+        </div>
+        <div class="mini-meta">
+          <div class="mini-title" style="font-size: 0.8rem;">${item.title}</div>
+          <div class="mini-channel" style="font-size: 0.72rem;">${item.channel_title}</div>
+        </div>
+      `;
+
+      fragment.appendChild(a);
+    });
+
+    playlistQueueList.appendChild(fragment);
+
+    // Auto-scroll active item into view
+    setTimeout(() => {
+      const activeEl = document.getElementById("activeQueueItem");
+      if (activeEl && playlistQueueList) {
+        playlistQueueList.scrollTop = activeEl.offsetTop - playlistQueueList.offsetTop - 40;
+      }
+    }, 200);
+  }
+}
+
+initPlaylistQueue();
+
 // ----------------- YOUTUBE IFRAME PLAYER API ----------------- //
 
 if (videoData.embeddable) {
-  // Load YouTube IFrame API asynchronously
   const tag = document.createElement("script");
   tag.src = "https://www.youtube.com/iframe_api";
   const firstScriptTag = document.getElementsByTagName("script")[0];
@@ -167,7 +255,6 @@ if (videoData.embeddable) {
 
   window.onYouTubeIframeAPIReady = function() {
     let startSeconds = 0;
-    // Resume from progress if not completely watched
     if (videoData.progress_seconds && videoData.progress_seconds > 0 && !videoData.watched) {
       startSeconds = videoData.progress_seconds;
     }
@@ -190,7 +277,6 @@ if (videoData.embeddable) {
 }
 
 function onPlayerReady(event) {
-  // If resume position was saved and not started via playerVars
   if (videoData.progress_seconds > 5 && !videoData.watched) {
     try {
       player.seekTo(videoData.progress_seconds, true);
@@ -199,13 +285,11 @@ function onPlayerReady(event) {
 }
 
 function onPlayerStateChange(event) {
-  // Playing
   if (event.data === YT.PlayerState.PLAYING) {
     if (!progressInterval) {
       progressInterval = setInterval(checkAndSavePlayback, 5000);
     }
   } else {
-    // Paused, Ended, or Buffering
     if (progressInterval) {
       clearInterval(progressInterval);
       progressInterval = null;
@@ -214,8 +298,15 @@ function onPlayerStateChange(event) {
     if (event.data === YT.PlayerState.PAUSED) {
       checkAndSavePlayback();
     } else if (event.data === YT.PlayerState.ENDED) {
-      // Completed video: auto-mark watched
       saveProgress(player.getDuration() || 0, true);
+
+      // Auto-play next video in playlist queue if available
+      if (playlistData && currentQueueIndex >= 0 && currentQueueIndex < playlistQueue.length - 1) {
+        const nextVid = playlistQueue[currentQueueIndex + 1];
+        setTimeout(() => {
+          window.location.href = `/watch/${nextVid.id}?playlist=${encodeURIComponent(playlistData.id)}`;
+        }, 1000);
+      }
     }
   }
 }
@@ -281,5 +372,4 @@ function renderMiniVideoList(container, videos, emptyMessage) {
   container.appendChild(fragment);
 }
 
-// Start loading side recommendations
 loadRecommendations();

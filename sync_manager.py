@@ -9,7 +9,12 @@ from database import (
     get_channel,
     get_channel_existing_video_ids,
     upsert_videos,
-    update_channel
+    update_channel,
+    get_playlists,
+    get_playlist,
+    get_playlist_existing_video_ids,
+    update_playlist,
+    sync_playlist_videos
 )
 from youtube import (
     YouTubeClient,
@@ -22,10 +27,11 @@ logger = logging.getLogger("mytube.sync")
 
 
 class SyncManager:
-    def __init__(self, youtube_client: YouTubeClient, refresh_minutes: int = 60, shorts_max_seconds: int = 60):
+    def __init__(self, youtube_client: YouTubeClient, refresh_minutes: int = 60, shorts_max_seconds: int = 60, on_videos_synced: Optional[Any] = None):
         self.youtube = youtube_client
         self.refresh_minutes = max(1, refresh_minutes)
         self.shorts_max_seconds = shorts_max_seconds
+        self.on_videos_synced = on_videos_synced
         self._lock = threading.Lock()
         self._thread: Optional[threading.Thread] = None
         self._stop_event = threading.Event()
@@ -36,9 +42,10 @@ class SyncManager:
         self.last_synced_at: Optional[str] = None
         self.last_error: Optional[str] = None
         self.quota_exceeded: bool = False
-        self.current_channel: str = ""
+        self.current_item: str = ""
         self.progress_message: str = "Idle"
         self.synced_videos_count: int = 0
+        self._loop_count: int = 0
 
     def get_status(self) -> Dict[str, Any]:
         return {
@@ -46,7 +53,7 @@ class SyncManager:
             "last_synced_at": self.last_synced_at,
             "last_error": self.last_error,
             "quota_exceeded": self.quota_exceeded,
-            "current_channel": self.current_channel,
+            "current_item": self.current_item,
             "progress_message": self.progress_message,
             "has_api_key": self.youtube.has_api_key(),
             "refresh_minutes": self.refresh_minutes
@@ -67,31 +74,32 @@ class SyncManager:
         if self._thread and self._thread.is_alive():
             self._thread.join(timeout=3)
 
-    def trigger_sync(self, channel_id: Optional[str] = None, full_history: bool = False) -> bool:
-        """Triggers an immediate sync either of all channels or a single channel."""
+    def trigger_sync(self, channel_id: Optional[str] = None, playlist_id: Optional[str] = None, full_history: bool = False) -> bool:
+        """Triggers an immediate sync of all items, a single channel, or a single playlist."""
         if self.is_syncing:
             logger.info("Sync already in progress; trigger ignored.")
             return False
 
         def _worker():
-            if channel_id:
+            if playlist_id:
+                self.sync_playlist(playlist_id, full_sync=full_history)
+            elif channel_id:
                 self.sync_channel(channel_id, full_history=full_history)
             else:
-                self.sync_all_channels()
+                self.sync_all(full_playlist_check=full_history)
 
         t = threading.Thread(target=_worker, name="MyTubeManualSync", daemon=True)
         t.start()
         return True
 
     def _run_loop(self):
-        # Initial sync on startup (after a short 3s grace period for server to bind)
+        # Initial sync on startup (short grace period for server to bind)
         time.sleep(3)
         if not self._stop_event.is_set():
-            logger.info("Running initial channel sync...")
-            self.sync_all_channels()
+            logger.info("Running initial channels and playlists sync...")
+            self.sync_all(full_playlist_check=False)
 
         while not self._stop_event.is_set():
-            # Wait for either refresh timeout or manual wake
             interval_sec = self.refresh_minutes * 60
             self._wake_event.wait(timeout=interval_sec)
             self._wake_event.clear()
@@ -99,8 +107,12 @@ class SyncManager:
             if self._stop_event.is_set():
                 break
 
-            logger.info("Running scheduled channel sync...")
-            self.sync_all_channels()
+            self._loop_count += 1
+            # Re-check full playlist once every 24 cycles (e.g. once a day if hourly)
+            full_playlist_check = (self._loop_count % max(1, int(1440 / self.refresh_minutes))) == 0
+
+            logger.info("Running scheduled sync (full_playlist_check=%s)...", full_playlist_check)
+            self.sync_all(full_playlist_check=full_playlist_check)
 
     def sync_channel(self, channel_id: str, full_history: bool = False) -> bool:
         """Syncs a single channel. Thread-safe."""
@@ -115,13 +127,15 @@ class SyncManager:
                 self.is_syncing = False
                 return False
 
-            self.current_channel = ch["title"]
-            self.progress_message = f"Syncing {ch['title']}..."
+            self.current_item = ch["title"]
+            self.progress_message = f"Syncing channel {ch['title']}..."
             logger.info("Starting sync for channel: %s (%s)", ch["title"], channel_id)
 
             try:
                 existing_ids = set() if full_history else get_channel_existing_video_ids(channel_id)
-                max_vids = None if full_history else ch.get("max_videos", 200)
+                # If existing videos exist, stop as soon as we hit one (max_videos=None).
+                # If brand new channel without videos, fetch initial page of 50 and let backfill pull history.
+                max_vids = None if existing_ids else 50
 
                 videos = self.youtube.fetch_channel_videos(
                     channel_id=channel_id,
@@ -134,6 +148,11 @@ class SyncManager:
                 if videos:
                     upsert_videos(videos)
                     self.synced_videos_count += len(videos)
+                    if self.on_videos_synced:
+                        try:
+                            self.on_videos_synced(videos)
+                        except Exception:
+                            pass
 
                 now_iso = datetime.now(timezone.utc).isoformat()
                 update_channel(channel_id, last_synced_at=now_iso)
@@ -162,37 +181,101 @@ class SyncManager:
                 return False
             finally:
                 self.is_syncing = False
-                self.current_channel = ""
+                self.current_item = ""
 
-    def sync_all_channels(self):
-        """Syncs all added channels sequentially. Failure of one channel doesn't stop others."""
+    def sync_playlist(self, playlist_id: str, full_sync: bool = False) -> bool:
+        """Syncs a single playlist. Thread-safe."""
+        if not self.youtube.has_api_key():
+            self.last_error = "YouTube API key is missing. Please configure it in .env."
+            return False
+
+        with self._lock:
+            self.is_syncing = True
+            pl = get_playlist(playlist_id)
+            if not pl:
+                self.is_syncing = False
+                return False
+
+            self.current_item = pl["title"]
+            self.progress_message = f"Syncing playlist {pl['title']}..."
+            logger.info("Starting sync for playlist: %s (%s)", pl["title"], playlist_id)
+
+            try:
+                existing_ids = set() if full_sync else get_playlist_existing_video_ids(playlist_id)
+                videos = self.youtube.fetch_playlist_videos(
+                    playlist_id=playlist_id,
+                    existing_video_ids=existing_ids,
+                    full_sync=full_sync,
+                    shorts_max_seconds=self.shorts_max_seconds
+                )
+
+                if videos:
+                    sync_playlist_videos(playlist_id, videos, full_sync=full_sync)
+                    self.synced_videos_count += len(videos)
+
+                now_iso = datetime.now(timezone.utc).isoformat()
+                update_playlist(playlist_id, last_synced_at=now_iso)
+                self.last_synced_at = now_iso
+                self.quota_exceeded = False
+                self.last_error = None
+                self.progress_message = f"Synced {len(videos)} videos from playlist {pl['title']}"
+                logger.info("Successfully synced %d videos for playlist %s", len(videos), pl["title"])
+                return True
+
+            except YouTubeQuotaExceededError as e:
+                self.quota_exceeded = True
+                self.last_error = str(e)
+                self.progress_message = "Quota exceeded"
+                logger.error("Quota exceeded during sync for playlist %s: %s", playlist_id, e)
+                return False
+            except YouTubeInvalidKeyError as e:
+                self.last_error = str(e)
+                self.progress_message = "Invalid API Key"
+                logger.error("Invalid API key error: %s", e)
+                return False
+            except Exception as e:
+                self.last_error = f"Error syncing playlist {pl['title']}: {e}"
+                self.progress_message = f"Failed to sync playlist {pl['title']}"
+                logger.exception("Error syncing playlist %s: %s", playlist_id, e)
+                return False
+            finally:
+                self.is_syncing = False
+                self.current_item = ""
+
+    def sync_all(self, full_playlist_check: bool = False):
+        """Syncs all channels and all playlists sequentially."""
         if not self.youtube.has_api_key():
             self.last_error = "YouTube API key is missing. Add YOUTUBE_API_KEY to your .env file."
-            logger.warning("Cannot sync channels: YouTube API key not configured.")
+            logger.warning("Cannot sync: YouTube API key not configured.")
             return
 
         with self._lock:
             self.is_syncing = True
             channels = get_channels()
-            total = len(channels)
-            if total == 0:
+            playlists = get_playlists()
+            total_items = len(channels) + len(playlists)
+
+            if total_items == 0:
                 self.is_syncing = False
-                self.progress_message = "No channels to sync"
+                self.progress_message = "Nothing to sync"
                 return
 
-            logger.info("Starting sync for all %d channels...", total)
+            logger.info("Starting sync for %d channels and %d playlists...", len(channels), len(playlists))
             self.synced_videos_count = 0
             self.last_error = None
+            step = 0
 
-            for i, ch in enumerate(channels, start=1):
+            # 1. Channels
+            for ch in channels:
+                step += 1
                 channel_id = ch["id"]
                 title = ch["title"]
-                self.current_channel = title
-                self.progress_message = f"[{i}/{total}] Syncing {title}..."
+                self.current_item = title
+                self.progress_message = f"[{step}/{total_items}] Channel: {title}..."
 
                 try:
                     existing_ids = get_channel_existing_video_ids(channel_id)
-                    max_vids = ch.get("max_videos", 200)
+                    max_vids = None if existing_ids else 50
 
                     videos = self.youtube.fetch_channel_videos(
                         channel_id=channel_id,
@@ -205,29 +288,72 @@ class SyncManager:
                     if videos:
                         upsert_videos(videos)
                         self.synced_videos_count += len(videos)
+                        if self.on_videos_synced:
+                            try:
+                                self.on_videos_synced(videos)
+                            except Exception:
+                                pass
 
                     now_iso = datetime.now(timezone.utc).isoformat()
                     update_channel(channel_id, last_synced_at=now_iso)
-                    logger.info("[%d/%d] Synced %d new/updated videos for %s", i, total, len(videos), title)
-
                 except YouTubeQuotaExceededError as e:
                     self.quota_exceeded = True
                     self.last_error = str(e)
                     self.progress_message = "Quota exceeded"
                     logger.error("Quota exceeded while syncing %s. Halting sync cycle.", title)
-                    break # Stop sync loop on quota exceeded
+                    break
                 except YouTubeInvalidKeyError as e:
                     self.last_error = str(e)
                     self.progress_message = "Invalid API Key"
                     logger.error("Invalid API key error: %s. Halting sync cycle.", e)
                     break
                 except Exception as e:
-                    logger.warning("Failed to sync channel %s (%s): %s. Continuing with other channels.", title, channel_id, e)
-                    # Do not stop other channels! Continue loop.
+                    logger.warning("Failed to sync channel %s: %s. Continuing...", title, e)
+
+            if self.quota_exceeded:
+                self.is_syncing = False
+                self.current_item = ""
+                return
+
+            # 2. Playlists
+            for pl in playlists:
+                step += 1
+                pl_id = pl["id"]
+                title = pl["title"]
+                self.current_item = title
+                self.progress_message = f"[{step}/{total_items}] Playlist: {title}..."
+
+                try:
+                    existing_ids = set() if full_playlist_check else get_playlist_existing_video_ids(pl_id)
+                    videos = self.youtube.fetch_playlist_videos(
+                        playlist_id=pl_id,
+                        existing_video_ids=existing_ids,
+                        full_sync=full_playlist_check,
+                        shorts_max_seconds=self.shorts_max_seconds
+                    )
+
+                    if videos:
+                        sync_playlist_videos(pl_id, videos, full_sync=full_playlist_check)
+                        self.synced_videos_count += len(videos)
+
+                    now_iso = datetime.now(timezone.utc).isoformat()
+                    update_playlist(pl_id, last_synced_at=now_iso)
+                except YouTubeQuotaExceededError as e:
+                    self.quota_exceeded = True
+                    self.last_error = str(e)
+                    self.progress_message = "Quota exceeded"
+                    logger.error("Quota exceeded while syncing playlist %s. Halting sync cycle.", title)
+                    break
+                except YouTubeInvalidKeyError as e:
+                    self.last_error = str(e)
+                    self.progress_message = "Invalid API Key"
+                    break
+                except Exception as e:
+                    logger.warning("Failed to sync playlist %s: %s. Continuing...", title, e)
 
             now_iso = datetime.now(timezone.utc).isoformat()
             self.last_synced_at = now_iso
             self.is_syncing = False
-            self.current_channel = ""
+            self.current_item = ""
             self.progress_message = f"Sync complete. {self.synced_videos_count} videos processed."
-            logger.info("Sync finished. Total videos processed in this cycle: %d", self.synced_videos_count)
+            logger.info("Sync finished. Total videos processed: %d", self.synced_videos_count)

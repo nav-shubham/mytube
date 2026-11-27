@@ -8,4 +8,6 @@ dependencies = [
     "flask>=3.0.0",
     "requests>=2.31.0",
     "python-dotenv>=1.0.0",
+    "rapidfuzz>=3.14.6",
+    "numpy>=2.4.6",
 ]
